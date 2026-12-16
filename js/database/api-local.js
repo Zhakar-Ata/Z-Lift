@@ -134,10 +134,33 @@ async function _lsSave(dbOverride) {
   }
 }
 function _lsUsage() {
+  /* What the app itself holds. Deliberately avoids JSON.stringify(db): that
+     allocated a second copy of the whole aggregate (photos included) just to
+     measure it, on the one screen a technician opens when storage is already
+     tight. The legacy localStorage copy is read as a string (cheap), and photo
+     payloads that are still inline are counted separately. Photos kept in the
+     separate IndexedDB photo database cannot be sized this way — Settings
+     upgrades this figure with navigator.storage.estimate() when the browser
+     offers it. */
   try {
-    const raw = localStorage.getItem('zlift_db') || '';
-    return { bytes: raw.length * 2, photos: (_lsDB && _lsDB.photos ? _lsDB.photos.length : 0) };
-  } catch (e) { return { bytes: 0, photos: 0 }; }
+    const db = _lsDB || {};
+    const photos = Array.isArray(db.photos) ? db.photos : [];
+    let inlinePhotoBytes = 0;
+    photos.forEach(ph => { if (ph && typeof ph.data === 'string') inlinePhotoBytes += ph.data.length * 2; });
+    let rawBytes = 0;
+    try { rawBytes = (localStorage.getItem('zlift_db') || '').length * 2; } catch (e) { rawBytes = 0; }
+    return { bytes: rawBytes + inlinePhotoBytes, photos: photos.length, inlinePhotoBytes };
+  } catch (e) { return { bytes: 0, photos: 0, inlinePhotoBytes: 0 }; }
+}
+/* one-line storage summary shared by Settings and the backup sheet, so the two
+   screens can never disagree about how much data is on the device */
+function storageUsageText() {
+  try {
+    const u = _lsUsage();
+    const mode = (typeof STRUCTURED_DB !== 'undefined' && STRUCTURED_DB.status().mode === 'indexedDB') ? 'IndexedDB · ' : 'localStorage · ';
+    const mb = u.bytes / 1048576;
+    return mode + (mb < 0.1 && mb > 0 ? '<0.1' : faNum(mb.toFixed(1))) + ' MB · ' + faNum(u.photos) + ' ' + t('storagePhotos');
+  } catch (e) { return '—'; }
 }
 function normSvcParts(arr) {
   if (!Array.isArray(arr)) return [];
@@ -754,6 +777,15 @@ async function _apiLocalCore(path, opts = {}) {
     if (String(b.next || '').length < 6) throw _lsErr('weak_password');
     me.password = await _lsHashV3(String(b.next));
     await _lsSave();
+    return { ok: true };
+  }
+  /* re-authentication for destructive actions (clear all data). It proves the
+     person holding the phone is the owner of the account whose workspace is
+     about to disappear — a shared tablet has several accounts on it and one
+     confirmation tap was not a strong enough gate. */
+  if (path === '/auth/verify' && method === 'POST') {
+    if (!me) throw _lsErr('unauthorized', 401);
+    if (!(await _lsVerifyAsync(String(b.password || ''), me.password))) throw _lsErr('invalid_credentials', 401);
     return { ok: true };
   }
 

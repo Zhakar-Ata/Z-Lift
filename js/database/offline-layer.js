@@ -1,7 +1,9 @@
 /* ================= Z Lift — OFFLINE DATA LAYER =================
-   Replaces the server API with localStorage persistence.
-   (This function declaration overrides the fetch-based api() from app.js
-   because it appears later in the same script scope.) */
+   Storage primitives shared by the local API (js/database/api-local.js):
+   uid generation, password hashing (v3 PBKDF2 with v2/legacy verification for
+   old records), the demo seed, and the in-memory aggregate handle (_lsDB).
+   There is no network layer in this app: api() in js/core/app-core.js resolves
+   every call against _apiLocal() in api-local.js, which owns persistence. */
 
 function _lsUid() { return Math.random().toString(16).slice(2, 10) + Math.random().toString(16).slice(2, 10); }
 function _lsHash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return 'h' + h.toString(16); }

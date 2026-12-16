@@ -1,10 +1,10 @@
 /* ================= VERSION SINGLE SOURCE OF TRUTH ================= */
-var APP_VERSION = '29.7.2';
+var APP_VERSION = '29.7.3';
 var DB_SCHEMA_VERSION = 3;
 var BACKUP_FORMAT_VERSION = 8;
-var CACHE_VERSION = 'zlift-pwa-v46';
+var CACHE_VERSION = 'zlift-pwa-v47';
 /* Display badge shown on Settings / about */
-var APP_BUILD = '2026-10-30';
+var APP_BUILD = '2026-12-15';
 
 /* ================= Z Lift — SPA app ================= */
 'use strict';

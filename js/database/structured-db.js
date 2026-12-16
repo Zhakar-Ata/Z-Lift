@@ -4,10 +4,14 @@
    verified migration completes; it is never silently deleted. Small UI/session
    preferences remain in localStorage.
 
-   Current domain note: the existing UI models one project as one elevator
-   profile. Both `projects` and `elevators` stores therefore carry a deliberate
-   1:1 projection with the same stable id. This preserves today's API while
-   leaving a clean relationship seam for a future multi-elevator project model.
+   Domain note (updated for the multi-elevator model, v29.5+): a building owns
+   one or more elevators, and the `elevators` store is written from `projects`
+   on every save. What remains 1:1 is only the LEGACY mirror: the first shaft of
+   every building keeps id === project.id (deterministic, QR-compatible) and
+   mirrors the project's spec fields. Additional shafts live in the same store
+   with their own ids and must never be re-derived from the project row — see
+   writeAggregate() below, which may only synthesise the legacy mirror for a
+   project that has no elevator row at all.
 
    Phase 2A note: the vestigial schema-v2 `archivedProjects` collection left
    the live model (archiving uses the project `archived` flag). Any legacy
@@ -129,6 +133,17 @@ var STRUCTURED_DB = (() => {
       for (const item of (db[key] || [])) {
         if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id || seen.has(item.id)) return { ok: false, why: key + ':id' };
         seen.add(item.id);
+      }
+    }
+    /* A shaft row may only reference a building that exists in the same
+       aggregate. This is the one relation that makes every later save throw
+       (verifyAggregate rejects it), so it is refused at the door — before a
+       write — instead of after a crash. Detached rows (projectId '') are legal:
+       that is what repairProjectRefs produces for rows whose building is gone. */
+    if (Array.isArray(db.elevators) && Array.isArray(db.projects)) {
+      const projectIds = new Set(db.projects.filter(Boolean).map(p => p.id));
+      for (const el of db.elevators) {
+        if (el && el.projectId && !projectIds.has(el.projectId)) return { ok: false, why: 'elevator-dangling:' + el.id };
       }
     }
     if (db.settings !== undefined && (!db.settings || typeof db.settings !== 'object' || Array.isArray(db.settings))) return { ok: false, why: 'settings' };
@@ -265,6 +280,21 @@ var STRUCTURED_DB = (() => {
           changed = true;
         }
       });
+    });
+    /* Shaft rows can be stranded exactly like child records: a hand-edited or
+       pre-v29.5 backup, a merge that skipped an elevator's building, or a delete
+       interrupted between the record pass and the elevator sweep. Because
+       verifyAggregate() refuses a dangling shaft outright, such a row would make
+       EVERY later save throw — the same unrecoverable boot loop as P2A BUG-4.
+       Same policy as above: the row is never deleted, only detached and stamped
+       with the identifier of the building it lost. */
+    (Array.isArray(db.elevators) ? db.elevators : []).forEach(el => {
+      if (!el || typeof el !== 'object') return;
+      if (el.projectId && !ids.has(el.projectId)) {
+        if (!el.detachedFrom) el.detachedFrom = 'projectId:' + el.projectId;
+        el.projectId = '';
+        changed = true;
+      }
     });
     /* Phase 2B.0 BUG-2 — nested references are normalized with the identical
        policy and the identical stamp convention. The historical entry itself

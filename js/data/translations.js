@@ -349,7 +349,11 @@ var I18N = {
     setNotifyUnsupported: 'مرورگر شما از اعلان پشتیبانی نمی‌کند', setNotifyOn: 'اعلان‌ها فعال شد',
     setOn: 'فعال', setOff: 'غیرفعال',
     setData: 'مدیریت داده‌ها', setClearAll: 'پاک کردن همه داده‌ها',
-    setClearAllMsg: 'تمام پروژه‌ها، سرویس‌ها، فاکتورها و داده‌ها حذف می‌شوند. حتماً ابتدا بکاپ بگیرید! ادامه می‌دهید؟',
+    setClearAllMsg: 'تمام پروژه‌ها، سرویس‌ها، فاکتورها و داده‌ها حذف می‌شوند. حتماً ابتدا بکاپ بگیرید! این کار برگشت‌پذیر نیست.',
+    clrPassHint: 'برای تأیید، رمز عبور حساب فعلی را وارد کنید. روی تبلت مشترک، دادهٔ بقیهٔ همکاران هم پاک می‌شود.',
+    clrNeedPass: 'رمز عبور را وارد کنید',
+    bkBigTitle: 'بکاپ سنگین است',
+    bkBigMsg: 'این بکاپ شامل {n} عکس است و حجم دادهٔ دستگاه حدود {mb} مگابایت است. ساخت فایل ممکن است چند لحظه طول بکشد و روی گوشی‌های قدیمی‌تر سنگین باشد. ادامه می‌دهید؟',
     setAbout: 'درباره Z Lift'
   },
   en: {
@@ -674,7 +678,11 @@ var I18N = {
     setNotifyUnsupported: 'Your browser does not support notifications', setNotifyOn: 'Notifications enabled',
     setOn: 'On', setOff: 'Off',
     setData: 'Data management', setClearAll: 'Clear all data',
-    setClearAllMsg: 'All projects, services, invoices and data will be deleted. Back up first! Continue?',
+    setClearAllMsg: 'All projects, services, invoices and data will be deleted. Back up first! This cannot be undone.',
+    clrPassHint: 'Enter the current account password to confirm. On a shared tablet this also erases your colleagues\u2019 data.',
+    clrNeedPass: 'Enter your password',
+    bkBigTitle: 'Large backup',
+    bkBigMsg: 'This backup contains {n} photos and the device holds about {mb} MB of data. Building the file can take a while and is heavy on older phones. Continue?',
     setAbout: 'About Z Lift'
   }
 };

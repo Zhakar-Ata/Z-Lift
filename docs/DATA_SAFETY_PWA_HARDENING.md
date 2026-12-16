@@ -2,6 +2,11 @@
 
 Date: 2026-08-24
 
+> **سند تاریخی است.** این ممیزی وضعیت همان تاریخ را توصیف می‌کند و دو جا از آن
+> دیگر درست نیست: مدل پروژه→آسانسور از v29.5 چند-شفت شده و دروازهٔ رمز برای
+> «حذف همهٔ داده‌ها» در v29.7.3 اضافه شده است. وضعیت امروز در
+> [`DATA_MODEL.md`](DATA_MODEL.md) و [`RELEASE.md`](RELEASE.md) آمده است.
+
 ## Scope
 
 Incremental production hardening only. This update did **not** rebuild the app, redesign UI, change the 1:1 Project → Elevator model, split `measurement-engine.js`, add cloud sync, or add multi-user/server authentication.

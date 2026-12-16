@@ -3,7 +3,7 @@
 **اپلیکیشن وب پیشرونده (PWA) و کاملاً آفلاین** برای تکنسین‌های آسانسور: ساختمان‌های چندآسانسوره، گزارش سرویس با عکس و امضا، چک‌لیست EN 81-20/50، عیب‌یابی تعاملی، محاسبات مهندسی، فاکتور و قرارداد، تقویم جلالی و پشتیبان‌گیری امن — بدون هیچ سرور یا بک‌اندی؛ همهٔ داده روی خودِ دستگاه می‌ماند.
 
 [![CI](https://github.com/Zhakar-Ata/Z-Lift/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhakar-Ata/Z-Lift/actions/workflows/ci.yml)
-· نسخهٔ `29.7.2` · فرمت بکاپ `v8` · طرح داده `v3` · فارسی/English · راست‌چین
+· نسخهٔ `29.7.3` · فرمت بکاپ `v8` · طرح داده `v3` · فارسی/English · راست‌چین
 
 <p>
   <img src="assets/store/shot-dashboard.png" width="230" alt="داشبورد امروز" />
@@ -59,20 +59,24 @@ python3 -m http.server 8080
 
 ```bash
 npm install
-npm test               # سوئیت‌های اصلی نویسنده — ۴۸۰ چک
+npm test               # سوئیت‌های اصلی — ۵۱۸ چک (شامل hardening)
 npm run test:real-user # ممیزی کاربران واقعی — ۵۳ چک
 npm run test:personas  # پرسوناهای میدانی — ۴۵ چک
 npm run test:elevators # پین‌های چندآسانسوری — ۹ چک
 npm run test:platform  # پلتفرم: امنیت، QR، CSV، ادغام بکاپ — ۲۱ چک
-npm run test:android   # شبیه‌ساز اندروید روی Chromium واقعی — ۱۵ چک
+npm run test:android   # شبیه‌ساز اندروید روی Chromium واقعی — ۱۶ چک
+npm run test:all       # همهٔ سوئیت‌های jsdom (همان چیزی که CI اجرا می‌کند)
 npm run lint           # بررسی صحت کد (ESLint)
 ```
 
-مجموع **۶۲۳ چک خودکار** که روی هر Pull Request با GitHub Actions اجرا می‌شوند. چک‌لیست نهایی روی گوشی واقعی: [`docs/DEVICE_QA.md`](docs/DEVICE_QA.md).
+مجموع **۶۶۲ چک خودکار** که روی هر Pull Request با GitHub Actions اجرا می‌شوند؛
+`test:all` همان فهرست CI است تا هیچ سوئیتی فقط روی دستگاه خودتان سبز نماند. چک‌لیست نهایی روی گوشی واقعی: [`docs/DEVICE_QA.md`](docs/DEVICE_QA.md).
 
 ## اسناد
 
 - [CHANGELOG](CHANGELOG.md) — تاریخچهٔ نسخه‌ها
+- [`docs/RELEASE.md`](docs/RELEASE.md) — چک‌لیست انتشار (نسخه، کش، مستندات)
+- [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) — مدل دادهٔ فعلی (ذخیره‌سازی، مالکیت، بکاپ)
 - [`docs/DEVICE_QA.md`](docs/DEVICE_QA.md) — چک‌لیست QA روی دستگاه واقعی
 - [`docs/REAL_USER_AUDIT.md`](docs/REAL_USER_AUDIT.md) · [`docs/PERSONA_TESTING.md`](docs/PERSONA_TESTING.md) — ممیزی‌های کاربر و پرسونا
 - [`docs/PHASE2B1_DATA_MODEL_MIGRATION.md`](docs/PHASE2B1_DATA_MODEL_MIGRATION.md) · [`docs/PHASE2B2_API_APPLICATION_LAYER.md`](docs/PHASE2B2_API_APPLICATION_LAYER.md) — معماری داده و لایهٔ API
@@ -80,4 +84,4 @@ npm run lint           # بررسی صحت کد (ESLint)
 
 ## English
 
-**Z Lift** is an offline-first PWA for elevator service technicians (Persian RTL first, full English UI): multi-elevator buildings, service reports with photo + customer signature, EN 81-20/50 checklists, step-by-step diagnostics, engineering calculators, invoicing with per-device unique numbers, a Jalali calendar, and verified local backups with two-device merge import. No backend — data never leaves the device except in backup files the user exports. 623 automated checks (jsdom suites + a real-Chromium Android simulation) run in CI on every change.
+**Z Lift** is an offline-first PWA for elevator service technicians (Persian RTL first, full English UI): multi-elevator buildings, service reports with photo + customer signature, EN 81-20/50 checklists, step-by-step diagnostics, engineering calculators, invoicing with per-device unique numbers, a Jalali calendar, and verified local backups with two-device merge import. No backend — data never leaves the device except in backup files the user exports. 662 automated checks (jsdom suites + a real-Chromium Android simulation) run in CI on every change.

@@ -1,0 +1,20 @@
+# Keep the toolchain (and the Chromium/jsdom test harness) current without
+# hand-editing the lockfile. Grouped so a week of patch bumps lands in one PR.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      dev-tooling:
+        patterns: ["*"]
+    ignore:
+      # major bumps of the browser harness are validated on a device first
+      - dependency-name: "@sparticuz/chromium"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

@@ -434,7 +434,7 @@ const storedPw = (A, u) => A.ev(`(_lsDB.users.find(x => x.username === '${u}') |
     const coreBlock = (sw.match(/const CORE = \[([\s\S]*?)\];/) || [])[1] || '';
     const entries = [...coreBlock.matchAll(/'([^']+)'/g)].map(m => m[1]);
     const missing = entries.filter(e => e !== './' && !fs.existsSync(path.join(ROOT, e.replace(/^\.\//, ''))));
-    const ok = entries.length > 20 && sw.includes('addAll(CORE)') && entries.includes('./manifest.json') &&
+    const ok = entries.length > 20 && /Promise\.all\(CORE\.map\(precacheOne\)\)/.test(sw) && entries.includes('./manifest.json') &&
       entries.some(e => e.includes('icons/icon-192')) && !missing.length;
     return ok ? OK(entries.length + ' core entries, all on disk')
       : BAD('entries=' + entries.length + ' missing=' + missing.join(','));

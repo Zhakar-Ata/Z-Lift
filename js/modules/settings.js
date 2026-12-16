@@ -6,12 +6,10 @@ function renderSettings() {
   const notifyOn = !!s.notify;
   const canNotify = notifySupported();
   const perm = canNotify ? (Notification.permission || 'default') : 'unsupported';
-  let usage = '—';
-  try {
-    const raw = JSON.stringify(_lsDB || {});
-    const mb = (raw.length * 2 / 1048576).toFixed(1);
-    usage = (STRUCTURED_DB.status().mode === 'indexedDB' ? 'IndexedDB · ' : 'localStorage fallback · ') + faNum(mb) + ' MB · ' + faNum((state.photos || []).length) + ' ' + t('storagePhotos');
-  } catch (e) {}
+  /* the figure is painted immediately from the local estimate and then
+     upgraded in place by the browser's own origin quota (photos live in a
+     separate IndexedDB database, which the local estimate cannot size) */
+  let usage = storageUsageText();
   const permBadge = perm === 'granted' ? `<span class="badge b-green">${t('setNotifyGranted')}</span>`
     : perm === 'denied' ? `<span class="badge b-red">${t('setNotifyDenied')}</span>`
     : perm === 'unsupported' ? `<span class="badge b-gray">—</span>`
@@ -73,7 +71,7 @@ function renderSettings() {
     </div>
     <div class="card" style="margin-top:16px">
       <div class="card-title">💾 ${t('setData')}</div>
-      <div class="kv-cell" style="margin-bottom:12px"><div class="k">📊 ${t('storageUsage')}</div><div class="v">${usage}</div>
+      <div class="kv-cell" style="margin-bottom:12px"><div class="k">📊 ${t('storageUsage')}</div><div class="v" id="st_usage_value">${usage}</div>
         <div class="k" style="margin-top:6px">🕓 ${t('backupStatus')}: ${backupStatusBadge()} <span class="badge b-green" style="font-size:10.5px">JSON</span></div></div>
       <label style="display:flex;gap:10px;align-items:center;font-size:13px;margin-bottom:12px;cursor:pointer">
         <input type="checkbox" id="st_autobackup" ${(s.autoBackup !== false) ? 'checked' : ''} style="width:20px;height:20px" />
@@ -101,6 +99,22 @@ function renderSettings() {
       <div style="color:var(--text-3);font-size:11.5px;margin-top:2px">${t('tagline')}</div>
       <button class="btn btn-ghost btn-sm" style="margin-top:12px;color:#2AABEE" onclick="openTgChannel()">${IC.telegram} ${t('tgChannel')}</button>
     </div>`;
+  /* precise usage when the browser exposes it (Chrome/Android and Safari both
+     do): origin-wide bytes, so a technician finally sees the photos that are
+     actually filling the phone */
+  (async () => {
+    try {
+      if (!navigator.storage || typeof navigator.storage.estimate !== 'function') return;
+      const est = await navigator.storage.estimate();
+      if (!est || !est.usage) return;
+      const el = document.getElementById('st_usage_value');
+      if (!el || typeof faNum !== 'function') return;
+      const mode = (STRUCTURED_DB.status().mode === 'indexedDB' ? 'IndexedDB · ' : 'localStorage · ');
+      el.textContent = mode + faNum((est.usage / 1048576).toFixed(1)) + ' MB'
+        + (est.quota ? ' / ' + faNum((est.quota / 1048576).toFixed(0)) + ' MB' : '')
+        + ' · ' + faNum((state.photos || []).length) + ' ' + t('storagePhotos');
+    } catch (e) {}
+  })();
   $('#stSaveCompany').onclick = guard('#stSaveCompany', async () => {
     try { const d = await api('/settings', { method: 'PUT', body: { company: $('#st_company').value, phone: $('#st_phone').value, address: $('#st_address').value } }); state.settings = d.settings; toast(t('saved')); }
     catch (e) { toast(errMsg(e), 'err'); }

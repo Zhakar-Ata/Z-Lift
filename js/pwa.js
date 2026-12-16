@@ -1,9 +1,19 @@
     /* PWA: service worker + install prompt */
     let _swReloading = false;
+    /* whether THIS page load was already served by a worker. Read before the
+       registration below can activate anything, so it describes the load, not
+       the install that is about to happen. */
+    const _swHadController = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('sw.js').then(reg => {
-          const offer = () => showUpdateBanner();
+          /* An update banner is only honest when THIS page load was already
+             served by a worker. On a first install the worker activates and
+             claims the page during that very load, which used to look like an
+             update: the banner covered the bottom of the screen (and every
+             modal footer) and offered to "update" a version the page had just
+             loaded. */
+          const offer = () => { if (!_swHadController) return; showUpdateBanner(); };
           if (reg.waiting && navigator.serviceWorker.controller) offer();
           reg.addEventListener('updatefound', () => {
             const nw = reg.installing;
@@ -22,9 +32,14 @@
             reg.update().catch(() => {});
           });
         }).catch(() => {});
-        /* the new worker took over → load the fresh shell exactly once */
+        /* the new worker took over → load the fresh shell exactly once.
+           ONLY when the page was already controlled: the very first install
+           also fires controllerchange (sw.js calls clients.claim()), and
+           reloading there threw away a perfectly good first paint and any
+           input typed in the first half second. */
         navigator.serviceWorker.addEventListener('controllerchange', () => {
           if (_swReloading) return;
+          if (!_swHadController) return;   // first install, not an update
           _swReloading = true;
           location.reload();
         });
