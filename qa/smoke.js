@@ -1689,7 +1689,12 @@ async function T(name, cond, info) {
     const appCache = (htmlSrc.match(/CACHE_VERSION = '([^']+)'/) || [])[1];
     const appVer = (htmlSrc.match(/APP_VERSION = '([^']+)'/) || [])[1];
     await T('versioning: CACHE_VERSION (app) === CACHE (service worker)', swCache && swCache === appCache, swCache + ' vs ' + appCache);
-    await T('PWA install requires one complete atomic core precache', /\.addAll\(CORE\)/.test(swSrc) && !/CORE\.map\([^\n]+catch/.test(swSrc));
+    /* atomic = every core asset is stored, or the install fails as a whole;
+       per-asset deadlines are fine, per-asset error swallowing is not */
+    await T('PWA install requires one complete atomic core precache',
+      /Promise\.all\(CORE\.map\(precacheOne\)\)/.test(swSrc) &&
+      /precacheOne[\s\S]{0,220}throw new Error\('precache:'/.test(swSrc) &&
+      !/CORE\.map\([^\n]+catch/.test(swSrc));
     await T('PWA cache does not store unnecessary external CDN/font resources', !/cdn\.jsdelivr|fonts\.googleapis|fonts\.gstatic|isCdn/.test(swSrc));
     await T('PWA core precache includes every local script and stylesheet from index.html', () => {
       const assets = [...html.matchAll(/<(?:script|link)[^>]+(?:src|href)=\"([^\"]+)\"/g)].map(m => m[1]).filter(x => !/^(https?:|data:)/.test(x) && !x.startsWith('#'));

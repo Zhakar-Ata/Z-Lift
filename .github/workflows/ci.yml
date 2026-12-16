@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   suites:
-    name: Lint + jsdom suites (608 checks)
+    name: Lint + jsdom suites
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,14 +24,11 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run lint
-      - run: npm test
-      - run: npm run test:real-user
-      - run: npm run test:personas
-      - run: npm run test:elevators
-      - run: npm run test:platform
+      # one script, so a suite can never be green locally and missing in CI
+      - run: npm run test:all
 
   android:
-    name: Android simulation (real Chromium, 15 checks)
+    name: Android simulation (real Chromium)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

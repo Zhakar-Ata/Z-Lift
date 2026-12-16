@@ -7,7 +7,7 @@
      (defensive only: Z Lift has no backend today — all data is local; this branch
      exists so a future optional sync endpoint keeps working offline)
    Bump CACHE on every release so old shells are evicted. */
-const CACHE = 'zlift-pwa-v46';
+const CACHE = 'zlift-pwa-v47';
 const CORE = [
   './',
   './index.html',
@@ -64,6 +64,24 @@ const CORE = [
   './icons/splash-logo.png'
 ];
 const NAV_TIMEOUT = 4000;
+/* One stalled asset (flaky 3G right after a deploy) must never block the whole
+   install or freeze the UI: every fetch that can fall back to the cache gets a
+   deadline. */
+const ASSET_TIMEOUT = 6000;
+
+function withTimeout(promise, ms, fallback) {
+  return Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(fallback), ms))]);
+}
+/* bypass the HTTP cache so a new CACHE_VERSION really stores the new files */
+function fetchFresh(input) {
+  try { return fetch(input, { cache: 'reload' }); } catch (err) { return fetch(input); }
+}
+async function precacheOne(url) {
+  const res = await withTimeout(fetchFresh(url), ASSET_TIMEOUT, null);
+  if (!res || res.status !== 200) throw new Error('precache:' + url);
+  const c = await caches.open(CACHE);
+  await c.put(url, res);
+}
 
 self.addEventListener('message', e => {
   if (e.data === 'SKIP_WAITING') self.skipWaiting();
@@ -71,10 +89,11 @@ self.addEventListener('message', e => {
 
 self.addEventListener('install', e => {
   e.waitUntil(
-    caches.open(CACHE)
-      /* Precache is atomic: activating a release with a missing required module
-         is worse than keeping the previous complete offline shell. */
-      .then(c => c.addAll(CORE))
+    /* Precache is atomic: activating a release with a missing required module
+       is worse than keeping the previous complete offline shell. Each asset has
+       its own deadline, so a single hanging request fails the install fast and
+       the browser retries on the next load instead of stalling forever. */
+    Promise.all(CORE.map(precacheOne))
       .then(() => self.skipWaiting())
   );
 });
@@ -131,8 +150,8 @@ self.addEventListener('fetch', e => {
   /* static assets: network-first for same-origin files to avoid old HTML/new JS
      mismatches after deploy; cached entries keep the PWA usable offline. */
   e.respondWith(
-    fetch(req)
-      .then(res => { putInCache(req, res); return res; })
+    withTimeout(fetch(req).then(res => { putInCache(req, res); return res; }), ASSET_TIMEOUT, null)
+      .then(res => res || caches.match(req).then(hit => hit || fetch(req)))
       .catch(() => caches.match(req).then(hit => hit || Response.error()))
   );
 });

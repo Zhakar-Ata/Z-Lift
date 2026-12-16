@@ -29,17 +29,116 @@ function stableBackupString(value) {
   return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + stableBackupString(value[k])).join(',') + '}';
 }
 
-function backupChecksum(bk) {
-  const clone = JSON.parse(JSON.stringify(bk || {}));
-  if (clone.integrity) delete clone.integrity;
-  if (clone.metadata && clone.metadata.integrity) delete clone.metadata.integrity;
-  const s = stableBackupString(clone);
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
+/* --- streaming stable digest -------------------------------------------------
+   The checksum is a contract with every backup file already on a technician's
+   phone: it must not change. The previous implementation cloned the whole
+   backup (JSON.parse(JSON.stringify(bk))) and then built one stable-JSON string
+   of it, so a photo-heavy export held ~3 copies of the payload in memory.
+   _bkWalk() streams exactly the bytes that `stableBackupString()` of that deep
+   clone used to produce, with no clone and no giant string, while reproducing
+   the clone's normalisation rules:
+     • keys whose value is undefined (or a function/symbol) disappear
+     • such values inside an array become null
+     • toJSON() is honoured (Dates serialise as ISO strings)
+   qa/hardening.js pins the equivalence against the string implementation. */
+function _bkFeed(acc, s) {
+  for (let i = 0; i < s.length; i++) { acc.h ^= s.charCodeAt(i); acc.h = Math.imul(acc.h, 16777619) >>> 0; }
+}
+/* primitive → its JSON text, undefined when the clone would drop it, or null
+   when toJSON() turned it into an object the caller must walk instead */
+function _bkPrimitive(v) {
+  let x = v;
+  if (x && typeof x.toJSON === 'function') { try { x = x.toJSON(); } catch (e) { return undefined; } }
+  if (x !== null && typeof x === 'object') return null;
+  return JSON.stringify(x);
+}
+function _bkWalk(value, acc) {
+  const prim = _bkPrimitive(value);
+  if (prim !== null && prim !== undefined) { _bkFeed(acc, prim); return true; }
+  if (prim === undefined) return false;
+  let x = value;
+  if (x && typeof x.toJSON === 'function') { try { x = x.toJSON(); } catch (e) { return false; } }
+  if (Array.isArray(x)) {
+    _bkFeed(acc, '[');
+    for (let i = 0; i < x.length; i++) {
+      if (i) _bkFeed(acc, ',');
+      const p = _bkPrimitive(x[i]);
+      if (p === undefined) _bkFeed(acc, 'null');       // clone puts null here
+      else if (p !== null) _bkFeed(acc, p);
+      else _bkWalk(x[i], acc);
+    }
+    _bkFeed(acc, ']');
+    return true;
   }
-  return 'fnv1a32-' + h.toString(16).padStart(8, '0');
+  _bkFeed(acc, '{');
+  let first = true;
+  Object.keys(x).sort().forEach(k => {
+    const p = _bkPrimitive(x[k]);
+    if (p === undefined) return;                       // clone drops the key
+    if (!first) _bkFeed(acc, ',');
+    first = false;
+    _bkFeed(acc, JSON.stringify(k) + ':');
+    if (p === null) _bkWalk(x[k], acc); else _bkFeed(acc, p);
+  });
+  _bkFeed(acc, '}');
+  return true;
+}
+function backupChecksum(bk) {
+  const isObjLike = bk && typeof bk === 'object';
+  /* two shallow copies only (never the payload): the digest deliberately
+     excludes the integrity blocks, exactly as the old clone-and-delete did */
+  let root = isObjLike ? (Array.isArray(bk) ? bk.slice() : Object.assign({}, bk)) : (bk == null ? {} : bk);
+  if (root && typeof root === 'object' && !Array.isArray(root)) {
+    if (root.integrity) delete root.integrity;
+    if (root.metadata && typeof root.metadata === 'object' && root.metadata.integrity) {
+      root.metadata = Object.assign({}, root.metadata);
+      delete root.metadata.integrity;
+    }
+  }
+  const acc = { h: 2166136261 };
+  _bkWalk(root, acc);
+  return 'fnv1a32-' + acc.h.toString(16).padStart(8, '0');
+}
+
+/* ---------- identifier discipline ----------
+   Every record id and every context id ends up in generated markup — dozens of
+   inline handlers interpolate them (onclick="openNoteForm('${n.id}')"). Ids are
+   therefore restricted at the import boundary: app-generated ids are hex/slug
+   shapes, so a legitimate backup never contains a quote, angle bracket,
+   backslash, ampersand or whitespace. Rejecting them here closes the only path
+   by which a hand-edited or hostile backup file could reach the page as code,
+   and it is reported as a normal restore error the technician can act on. */
+var BACKUP_ID_RE = /^[A-Za-z0-9._:@\-]{1,128}$/;
+function backupIdIsSafe(v) {
+  return typeof v === 'string' && BACKUP_ID_RE.test(v);
+}
+/* fields that identify a record or a context (read by the UI, embedded in
+   handlers and hash routes) — validated on every row of every collection */
+var BACKUP_ID_FIELDS = ['id', 'projectId', 'elevatorId', 'serviceId', 'partId', 'photoId',
+  'diagSessionId', 'invoiceId', 'reminderId'];
+
+/* prototype-pollution scan without building a second copy of the backup:
+   walks arrays/objects once, cycle-safe, and reports whether any KEY is named
+   __proto__/prototype (or constructor.prototype) anywhere in the tree. */
+function hasUnsafeBackupKeys(value) {
+  const seen = new Set();
+  let bad = false;
+  const walk = node => {
+    if (bad || !node || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    const keys = Object.keys(node);
+    if (keys.indexOf('__proto__') !== -1) { bad = true; return; }
+    if (keys.indexOf('constructor') !== -1) {
+      const c = node.constructor;
+      if (c && typeof c === 'object' && Object.prototype.hasOwnProperty.call(c, 'prototype')) { bad = true; return; }
+    }
+    for (let i = 0; i < keys.length && !bad; i++) {
+      const v = node[keys[i]];
+      if (v && typeof v === 'object') walk(v);
+    }
+  };
+  walk(value);
+  return bad;
 }
 
 function auditBackupData(bk, opts) {
@@ -69,8 +168,16 @@ function auditBackupData(bk, opts) {
     bk[k].forEach((row, idx) => {
       if (!isObj(row)) { errors.push(k + ':record'); return; }
       if (typeof row.id !== 'string' || !row.id) errors.push(k + ':id');
+      else if (!backupIdIsSafe(row.id)) errors.push(k + ':id-charset:' + String(row.id).slice(0, 40));
       else if (seen.has(row.id)) errors.push(k + ':duplicate-id:' + row.id);
       else seen.add(row.id);
+      /* context/relationship ids are embedded in generated markup and hash
+         routes too, so they follow the same rule (absent stays valid: a
+         standalone record legitimately has none) */
+      BACKUP_ID_FIELDS.forEach(f => {
+        if (f === 'id' || row[f] === undefined || row[f] === null || row[f] === '') return;
+        if (!backupIdIsSafe(row[f])) errors.push(k + ':' + f + '-charset:' + (row.id || idx));
+      });
       ['createdAt', 'updatedAt', 'date', 'due', 'doneTs'].forEach(f => {
         if (row[f] != null && row[f] !== '' && (!Number.isFinite(Number(row[f])) || Number(row[f]) < 0)) errors.push(k + ':' + f + ':date');
       });
@@ -229,12 +336,22 @@ function auditBackupData(bk, opts) {
     if ((m.kind || 'numeric') === 'numeric' && !Number.isFinite(Number(m.value))) errors.push('measurements:value:' + m.id);
   });
   (Array.isArray(bk.photos) ? bk.photos : []).forEach(ph => {
-    if (ph.data && !safePhotoSrc(ph.data)) errors.push('photos:data:' + ph.id);
+    /* safePhotoSrc lives with the photo model in the UI layer; the data layer
+       must never depend on a page module being loaded (a script reorder used to
+       turn backup validation into a ReferenceError). The inline fallback is the
+       identical rule, so validation behaves the same either way. */
+    const photoOk = typeof safePhotoSrc === 'function'
+      ? safePhotoSrc(ph.data)
+      : /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(String(ph.data || ''));
+    if (ph.data && !photoOk) errors.push('photos:data:' + ph.id);
     if (ph.inIdb && !ph.data) errors.push('photos:missing-data:' + ph.id);
   });
 
-  const serial = JSON.stringify(bk);
-  if (serial.includes('\"__proto__\"') || serial.includes('\"constructor\":{\"prototype\"')) errors.push('unsafe keys');
+  /* prototype-pollution guard: a key NAMED __proto__ (or constructor.prototype)
+     anywhere in the tree. Walked structurally instead of serialising the whole
+     backup into a second giant string — that string doubled peak memory on
+     exactly the photo-heavy backups this check is here to protect. */
+  if (hasUnsafeBackupKeys(bk)) errors.push('unsafe keys');
   const expectedChecksum = bk.integrity && bk.integrity.checksum;
   if (expectedChecksum && expectedChecksum !== backupChecksum(bk)) errors.push('checksum');
   return { ok: errors.length === 0, errors, warnings, counts: backupCountMap(bk), version: Number.isInteger(ver) ? ver : 0 };
@@ -246,7 +363,14 @@ function validateBackup(bk) {
 }
 
 function enrichBackupMetadata(bk) {
-  const out = JSON.parse(JSON.stringify(bk));
+  /* Shallow copy, not a deep clone. Nothing below mutates a nested collection;
+     the only objects replaced are `metadata`, `relationships` and `integrity`.
+     The deep clone used to hold a second full copy of every photo payload in
+     memory, which is the single largest allocation in the backup path.
+     Output is byte-identical: keys with undefined values still vanish from the
+     written JSON, and the digest normalises them the same way. */
+  const src = (bk && typeof bk === 'object' && !Array.isArray(bk)) ? bk : {};
+  const out = Object.assign({}, src);
   const now = Date.now();
   out.formatVersion = BACKUP_FORMAT_VERSION;
   out.version = BACKUP_FORMAT_VERSION;
@@ -258,7 +382,7 @@ function enrichBackupMetadata(bk) {
   out.creationTimestamp = new Date(out.exportedAt).toISOString();
   out.backupId = out.backupId || ('zlift-' + out.exportedAt + '-' + _lsUid());
   out.recordCounts = backupCountMap(out);
-  out.relationships = Object.assign({ projectElevatorModel: 'projectId+elevatorId', projectKey: 'projectId', elevatorKey: 'elevatorId', elevatorRestorePolicy: 'derive-from-explicit-child-pairs-or-exact-legacy-project', serviceHistoryPolicy: 'detach-and-stamp-on-project-delete' }, out.relationships || {});
+  out.relationships = Object.assign({ projectElevatorModel: 'projectId+elevatorId', projectKey: 'projectId', elevatorKey: 'elevatorId', elevatorRestorePolicy: 'derive-from-explicit-child-pairs-or-exact-legacy-project', serviceHistoryPolicy: 'detach-and-stamp-on-project-delete' }, src.relationships || {});
   out.metadata = {
     application: 'Z Lift', appVersion: out.appVersion, dbSchemaVersion: out.dbSchemaVersion,
     backupFormatVersion: out.formatVersion, createdAt: out.creationTimestamp,
@@ -367,16 +491,16 @@ function openBackupModal() {
       <div class="note-block" style="background:var(--warn-soft);border-color:var(--warn);margin-bottom:14px">${t('backupLocalLimits')}</div>
       ${(() => {
         try {
-          const raw = JSON.stringify(_lsDB || {});
-          const mb = (raw.length * 2 / 1048576).toFixed(1);
-          const pct = Math.min(100, Math.round(raw.length * 2 / (50 * 1048576) * 100));
+          const usage = (typeof storageUsageText === 'function') ? storageUsageText() : '';
+          const usageBytes = (typeof _lsUsage === 'function') ? _lsUsage().bytes : 0;
+          const pct = Math.min(100, Math.round(usageBytes / (50 * 1048576) * 100));
           const lastBk = +(localStorage.getItem(LOCAL_BACKUP_LAST_KEY) || localStorage.getItem('zlift_last_backup') || 0);
           const days = lastBk ? Math.floor((Date.now() - lastBk) / 86400000) : -1;
           const lastTxt = lastBk
             ? fmtDate(lastBk) + (days > 0 ? ' · ' + faNum(days) + ' ' + t('daysAgo') : ' · ' + t('today'))
             : t('backupNever');
           return `<div class="kv-cell" style="margin-bottom:14px"><div class="k">📊 ${t('storageUsage')}</div>
-            <div class="v" style="font-weight:600;font-size:13px">${faNum(mb)} MB · ${faNum((state.photos || []).length)} ${t('storagePhotos')}</div>
+            <div class="v" style="font-weight:600;font-size:13px">${esc(usage)}</div>
             <div class="k" style="margin-top:6px">🕓 ${t('bkSnapLocal')}: <b style="color:${lastBk && days <= 7 ? 'var(--ok)' : 'var(--danger)'}">${lastTxt}</b></div>
             <div class="k" style="margin-top:6px">💾 ${t('bkSnapExternal')}: ${externalBackupStatusBadge()}</div>
             <div class="mini-progress" style="height:7px;margin-top:6px"><div class="fill" style="width:${pct}%;background:${pct > 75 ? 'var(--danger)' : 'var(--accent)'}"></div></div></div>`;
@@ -441,7 +565,27 @@ function openBackupModal() {
       toast(t('saved'));
     } catch (e) { toast(errMsg(e), 'err'); }
   });
+  /* A photo-heavy backup is the one operation that can stall a phone: every
+     payload is rehydrated and serialised in memory. Above ~30 photos the user
+     gets the count and the device's own usage figure first, and can decide to
+     export later instead of watching a frozen screen. */
   $('#bkExport').onclick = async () => {
+    const photos = (state.photos || []).length;
+    let mb = 0;
+    try { const est = await navigator.storage.estimate(); mb = (est && est.usage ? est.usage : 0) / 1048576; } catch (e) {}
+    if (photos < 30) { await runBackupExport(); return; }
+    openModal(`
+      <div class="modal-head"><h3>⬇️ ${esc(t('bkBigTitle'))}</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+      <div class="modal-body">
+        <p style="font-size:13.5px;line-height:1.95;color:var(--text-2)">${esc(t('bkBigMsg').replace('{n}', faNum(photos)).replace('{mb}', faNum(mb.toFixed(1))))}</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeModal()">${esc(t('cancel'))}</button>
+        <button class="btn btn-primary" id="bkBigGo">⬇️ ${esc(t('backupExport'))}</button>
+      </div>`, { size: 'sm' });
+    $('#bkBigGo').onclick = () => { closeModal(); runBackupExport(); };
+  };
+  async function runBackupExport() {
     try {
       const d = await api('/backup');
       const audit = auditBackupData(d.backup, { requireTimestamps: true });
@@ -453,7 +597,7 @@ function openBackupModal() {
       localStorage.setItem(EXTERNAL_BACKUP_LAST_KEY, String(Date.now()));
       toast(t('backupDone'));
     } catch (e) { toast((e && e.message && e.message.indexOf('backup-validation:') === 0) ? t('backupInvalid') + ' (' + e.message.replace('backup-validation:', '') + ')' : errMsg(e), 'err'); }
-  };
+  }
   $('#bkImport').onclick = () => $('#bkFile').click();
   $('#bkFile').onchange = () => {
     const file = $('#bkFile').files[0];

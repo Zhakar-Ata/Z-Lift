@@ -14,7 +14,7 @@
       "area": "pbkdf2",
       "name": "ثبت‌نام جدید رمز را با PBKDF2 ذخیره می‌کند (v3 + شمارندهٔ تکرار)",
       "ok": true,
-      "evidence": "v3$250000$dLyu… iters=250000"
+      "evidence": "v3$250000$h98p… iters=250000"
     },
     {
       "id": "W2",
@@ -49,7 +49,7 @@
       "area": "shaft-qr",
       "name": "لینک QR شفت، پارامتر elevator دارد و لینک ساختمان ساده می‌ماند",
       "ok": true,
-      "evidence": "http://localhost:4173/index.html#/projects/e9aef5f65fd3b0bb?elevator=e8166cbc8c309477"
+      "evidence": "http://localhost:4173/index.html#/projects/23891dccf746ee2e?elevator=c98ca43ac89933ec"
     },
     {
       "id": "Q2",

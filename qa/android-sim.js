@@ -170,6 +170,34 @@ async function register(P, name, user, pw) {
     });
     console.log('browser: ' + (await browser.version()) + ' · device: Pixel 8 (412×915 @2.625, touch, Asia/Tehran)');
 
+    /* A0 runs on its own (throwaway) phone so nothing below is disturbed:
+       a FIRST visit must render the shell exactly once. sw.js calls
+       clients.claim() when it activates, which fires controllerchange — before
+       the guard, that reloaded the page ~500ms after load on every install
+       (double splash, and any input typed in that window was thrown away).
+       jsdom cannot observe this; only a real engine with a real worker can. */
+    await T('A0', 'pwa', 'نخستین بازدید فقط یک بار شل را بارگذاری می‌کند (بدون reload خودبه‌خودی هنگام نصب)', async () => {
+      const probe = await newPhone(browser, base, 'probe');
+      const navs = [];
+      probe.page.on('framenavigated', f => { if (f === probe.page.mainFrame()) navs.push(Date.now()); });
+      await probe.goto();
+      await sleep(6500);                       // install → activate → claim
+      const st = await probe.ev(async () => ({
+        controller: !!navigator.serviceWorker.controller,
+        regs: (await navigator.serviceWorker.getRegistrations()).length,
+        /* a first install used to look like an update: the banner covered the
+           bottom of the screen (and every modal footer) until a reload erased
+           it — this asserts it never appears on a first visit */
+        banner: !!document.getElementById('updBanner')
+      }));
+      try { await probe.ctx.close(); } catch (e) {}
+      if (!st.controller || !st.regs) return BAD('service worker never took control: ' + JSON.stringify(st));
+      if (st.banner) return BAD('update banner shown on a first install (covers modal footers)');
+      return navs.length === 1
+        ? OK('1 navigation · no phantom update banner · controller active')
+        : BAD(navs.length + ' main-frame navigations at +' + navs.slice(1).map(t => t - navs[0]).join(',') + 'ms');
+    });
+
     const A = await newPhone(browser, base, 'A');
     let pid = '', eid2 = '';
 

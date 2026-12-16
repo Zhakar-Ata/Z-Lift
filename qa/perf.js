@@ -85,6 +85,7 @@ const readStore = (w, store) => w.eval(`new Promise((resolve,reject)=>{
   const baseline = await ev(`(async()=>{
     const db = JSON.parse(JSON.stringify(_lsLoad()));
     db.projects = [{ id: 'tx-good', name: 'Committed project', customer: 'C', location: 'L', elevatorType: 'traction', createdAt: 1, updatedAt: 1 }];
+    db.elevators = [];
     ['services','measurements','invoices','contracts','checklists','reminders','photos','diagSessions','issues','calcSaves','safetyLogs'].forEach(k => { db[k] = []; });
     (db.parts || []).forEach(p => { p.history = []; });
     db.notes = []; db.tools = [];
@@ -97,6 +98,7 @@ const readStore = (w, store) => w.eval(`new Promise((resolve,reject)=>{
   const rejectedEarly = await ev(`(async()=>{
     const db = JSON.parse(JSON.stringify(_lsLoad()));
     db.projects = [{ id: 'dup', name: 'a', createdAt: 1, updatedAt: 1 }, { id: 'dup', name: 'b', createdAt: 1, updatedAt: 1 }];
+    db.elevators = [];
     let err = '';
     try { await STRUCTURED_DB.save(db); } catch (e) { err = String(e && e.message || e); }
     return { err };
@@ -113,6 +115,7 @@ const readStore = (w, store) => w.eval(`new Promise((resolve,reject)=>{
   const midTxFailure = await ev(`(async()=>{
     const db = JSON.parse(JSON.stringify(_lsLoad()));
     db.projects = [{ id: 'tx-poison', name: 'Poisoned', createdAt: 1, updatedAt: 1, poison: function () {} }];
+    db.elevators = [];
     let err = '';
     try { await STRUCTURED_DB.save(db); } catch (e) { err = String(e && e.message || e); }
     return { err };
@@ -130,6 +133,7 @@ const readStore = (w, store) => w.eval(`new Promise((resolve,reject)=>{
   const recovered = await ev(`(async()=>{
     const db = JSON.parse(JSON.stringify(_lsLoad()));
     db.projects = [{ id: 'tx-after', name: 'After failure', createdAt: 1, updatedAt: 1 }];
+    db.elevators = [];
     await STRUCTURED_DB.save(db);
     return true;
   })()`);
@@ -211,6 +215,9 @@ const readStore = (w, store) => w.eval(`new Promise((resolve,reject)=>{
       ['invoices','contracts','checklists','reminders','photos','diagSessions','issues','calcSaves','safetyLogs','notes','tools'].forEach(k => { db[k] = []; });
       (db.parts || []).forEach(p => { p.history = []; });
       db.projects = projects; db.services = services; db.measurements = measurements;
+      /* every building keeps its legacy first-shaft row, so the fixture obeys
+         the same relation validate() enforces on a real device */
+      db.elevators = projects.map(p => ({ id: p.id, projectId: p.id, name: p.name, createdAt: now }));
 
       const t0 = Date.now(); await STRUCTURED_DB.save(db); const tWrite = Date.now() - t0;
       const t1 = Date.now(); await STRUCTURED_DB.verifyAggregate(db); const tVerify = Date.now() - t1;

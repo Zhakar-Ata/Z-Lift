@@ -77,8 +77,27 @@ async function toggleNotify(on) {
   }
   await enableNotifications();
 }
+/* Erasing everything is the only irreversible action in the app and a shared
+   tablet holds several technicians' workspaces, so it asks for the current
+   password (POST /auth/verify) before it asks for the final confirmation. */
 function clearAllData() {
-  confirmDialog(t('confirmDeleteTitle'), t('setClearAllMsg'), async () => {
+  openModal(`
+    <div class="modal-head"><h3>⚠️ ${esc(t('setClearAll'))}</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="note-block" style="background:var(--danger-soft, #fee2e2);border-color:var(--danger)">${esc(t('setClearAllMsg'))}</div>
+      <div class="field"><label>${esc(t('curPass'))}</label><input id="clr_pass" type="password" autocomplete="current-password" /></div>
+      <p class="hint">${esc(t('clrPassHint'))}</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="closeModal()">${esc(t('cancel'))}</button>
+      <button class="btn btn-soft-danger" id="clrGo">${IC.trash} ${esc(t('setClearAll'))}</button>
+    </div>`, { size: 'sm' });
+  $('#clr_pass').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#clrGo').click(); } });
+  $('#clrGo').onclick = guard('#clrGo', async () => {
+    const pw = $('#clr_pass').value;
+    if (!pw) { fieldError('#clr_pass', 'clrNeedPass'); return; }
+    try { await api('/auth/verify', { method: 'POST', body: { password: pw } }); }
+    catch (e) { toast(errMsg(e), 'err'); return; }
     try { await STRUCTURED_DB.clear(); } catch (e) { reportError(e, 'clear structured data'); return; }
     if (IDB_PHOTOS.available()) { try { await IDB_PHOTOS.clear(); } catch (e) { reportError(e, 'clear photos'); return; } }
     try {

@@ -1,6 +1,6 @@
 {
   "name": "z-lift",
-  "version": "29.7.2",
+  "version": "29.7.3",
   "description": "Z Lift — offline-first PWA for elevator service technicians (FA/EN, RTL): multi-elevator buildings, service reports with photo & signature, EN 81-20 checklists, diagnostics, invoicing, verified local backups.",
   "private": true,
   "homepage": "https://github.com/Zhakar-Ata/Z-Lift",
@@ -21,11 +21,13 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node qa/smoke.js && node qa/perf.js && node qa/migration.js && node qa/archive.js && node qa/phase2b2.js",
+    "test": "node qa/smoke.js && node qa/perf.js && node qa/migration.js && node qa/archive.js && node qa/phase2b2.js && node qa/hardening.js",
+    "test:all": "npm test && npm run test:real-user && npm run test:personas && npm run test:elevators && npm run test:platform",
     "test:smoke": "node qa/smoke.js",
     "test:perf": "node qa/perf.js",
     "test:migration": "node qa/migration.js",
     "test:archive": "node qa/archive.js",
+    "test:hardening": "node qa/hardening.js",
     "test:phase2b2": "node qa/phase2b2.js",
     "test:real-user": "node qa/real-user.js",
     "test:personas": "node qa/personas.js",
