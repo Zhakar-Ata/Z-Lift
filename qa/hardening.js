@@ -796,6 +796,133 @@ function dataLayerOnly() {
   await T('M7 static assets stay network-first and keep their own offline fallback',
     assetUp === 'NET' && assetDown === 'CSS', JSON.stringify({ assetUp, assetDown }));
 
+  /* ==================================================================
+     N) export: same bytes, built in chunks (audit B7)
+     ------------------------------------------------------------------
+     The export file is a contract with every device that already holds one, so
+     the chunked encoder must produce EXACTLY what JSON.stringify(v, null, 2)
+     produced. Equivalence is asserted on nasty values and on a real backup,
+     then the export path is driven end-to-end through the backup sheet.
+     ================================================================== */
+  console.log('\n== N) خروجی بکاپ: همان بایت‌ها، این بار تکه‌تکه ==');
+  const N = await bootApp();
+  await registerAs(N, 'تکنسین خروجی', 'exp', '123456');
+  const eq = await N.ev(`(async function () {
+    const cases = [
+      { a: 1, b: 'x' },
+      { nested: { arr: [1, 2, { d: null }], empty: {}, list: [] } },
+      { fa: 'سلام «تست»  نیم‌فاصله', q: 'he said "hi"\\nnew line\\tand / slash </script>' },
+      { bools: [true, false, null], nums: [0, -1, 1.5, 1e21, -0.000001] },
+      [ [], {}, [ [] ], { k: [] } ],
+      { undef: undefined, fn: function () {}, keep: 'x' },
+      { 'کلید فارسی': 'مقدار', 'k"ey': 'v' },
+      {},
+      []
+    ];
+    const out = [];
+    for (const c of cases) {
+      const parts = await stringifyChunked(c);
+      const got = parts.join('');
+      const want = JSON.stringify(c, null, 2);
+      out.push({ same: got === want, got: got.length > 220 ? got.slice(0, 60) : got, want: want.length > 220 ? want.slice(0, 60) : want });
+    }
+    return out;
+  })()`);
+  const eqBad = eq.filter(x => !x.same);
+  await T('N1 chunked output is byte-identical to JSON.stringify(v, null, 2)',
+    eqBad.length === 0, JSON.stringify(eqBad.slice(0, 2)));
+
+  const realBk = await N.ev(`(async function () {
+    const d = await api('/backup');
+    const backup = enrichBackupMetadata(d.backup);
+    const parts = await stringifyChunked(backup);
+    const text = parts.join('');
+    const want = JSON.stringify(backup, null, 2);
+    const parsed = JSON.parse(text);
+    return { same: text === want, roundTrip: !!parsed && parsed.app === backup.app,
+             checksumSame: backupChecksum(parsed) === backupChecksum(backup),
+             checksum: String(parsed.checksum || '').slice(0, 12), parts: parts.length };
+  })()`);
+  await T('N2 a real backup serialises identically and still round-trips + checksums',
+    realBk.same === true && realBk.roundTrip === true && realBk.checksumSame === true, JSON.stringify(realBk));
+
+  const chunked = await N.ev(`(async function () {
+    const v = { big: 'x'.repeat(1200000), tail: 'end' };
+    const parts = await stringifyChunked(v);
+    const ticks = { n: 0, calls: 0 };
+    const iv = setInterval(() => { ticks.n++; }, 0);
+    const p2 = await stringifyChunked({ big: 'y'.repeat(1200000) }, () => { ticks.calls++; });
+    clearInterval(iv);
+    const full = parts.slice(0, -1);
+    return { parts: parts.length, same: parts.join('') === JSON.stringify(v, null, 2),
+             fullChunks: full.filter(x => x.length >= 512 * 1024).length,
+             progressCalls: ticks.calls, timerTicks: ticks.n, size: p2.join('').length };
+  })()`);
+  await T('N3 a payload larger than the chunk size really is split into full chunks',
+    chunked.parts >= 2 && chunked.fullChunks >= 1 && chunked.same === true, JSON.stringify(chunked));
+  await T('N4 the event loop runs during serialisation (no frozen screen)',
+    chunked.progressCalls >= 2 && chunked.timerTicks >= 1, JSON.stringify(chunked));
+
+  const exportUi = await N.ev(`(async function () {
+    const captured = { blob: null, name: '' };
+    const orig = window.downloadBlob;
+    window.downloadBlob = (blob, name) => { captured.blob = blob; captured.name = name; };
+    openBackupModal();
+    const btn = document.querySelector('#bkExport');
+    if (!btn) { window.downloadBlob = orig; return { ok: false, why: 'no #bkExport' }; }
+    btn.click();
+    let overlayDuring = !!document.querySelector('#bkExportProgress');
+    for (let i = 0; i < 240 && !captured.blob; i++) {
+      if (document.querySelector('#bkExportProgress')) overlayDuring = true;
+      await new Promise(r => setTimeout(r, 25));
+    }
+    window.downloadBlob = orig;
+    if (!captured.blob) return { ok: false, why: 'export produced no file' };
+    const text = await new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => res(String(fr.result));
+      fr.onerror = () => rej(fr.error);
+      fr.readAsText(captured.blob);
+    });
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
+    return { ok: true, overlayDuring, overlayGone: !document.querySelector('#bkExportProgress'),
+             name: captured.name, parsed: !!parsed, app: parsed && parsed.app,
+             hasChecksum: !!(parsed && parsed.integrity && /^fnv1a32/.test(String(parsed.integrity.algorithm || '')) && parsed.integrity.checksum),
+             pretty: text.indexOf(String.fromCharCode(10) + '  "') !== -1 };
+  })()`);
+  await T('N5 a small backup exports a valid file and shows no flashing progress card',
+    exportUi.ok === true && exportUi.overlayDuring === false && exportUi.overlayGone === true
+      && /^Z-Lift-Backup-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}\.json$/.test(exportUi.name || '') && exportUi.parsed === true && exportUi.hasChecksum === true && exportUi.pretty === true,
+    JSON.stringify(exportUi));
+
+  const bigExport = await N.ev(`(async function () {
+    const captured = { blob: null, seen: false };
+    const orig = window.downloadBlob;
+    const origChunk = BACKUP_CHUNK_CHARS;
+    window.downloadBlob = (blob, name) => { captured.blob = blob; captured.name = name; };
+    BACKUP_CHUNK_CHARS = 64;                       // force the chunked path on a small payload
+    openBackupModal();
+    document.querySelector('#bkExport').click();
+    for (let i = 0; i < 240 && !captured.blob; i++) {
+      if (document.querySelector('#bkExportProgress')) captured.seen = true;
+      await new Promise(r => setTimeout(r, 25));
+    }
+    BACKUP_CHUNK_CHARS = origChunk;
+    window.downloadBlob = orig;
+    const text = await new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => res(String(fr.result));
+      fr.onerror = () => rej(fr.error);
+      fr.readAsText(captured.blob);
+    });
+    const parsed = JSON.parse(text);
+    return { seen: captured.seen, gone: !document.querySelector('#bkExportProgress'), ok: !!parsed.app,
+             length: text.length, pretty: text.indexOf(String.fromCharCode(10) + '  "') !== -1 };
+  })()`);
+  await T('N6 when the payload is chunked the progress card appears and is removed afterwards',
+    bigExport.seen === true && bigExport.gone === true && bigExport.ok === true && bigExport.pretty === true, JSON.stringify(bigExport));
+
   console.log('\n\nRESULT: ' + pass + ' passed, ' + fail + ' failed');
   if (fail) { console.log('\nFAILURES:'); failures.forEach(f => console.log('  - ' + f)); }
   process.exit(fail ? 1 : 0);

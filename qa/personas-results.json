@@ -203,7 +203,7 @@
       "area": "bulk",
       "name": "با ۱۵۰ پروژه و ۶۰۰ سرویس، لیست‌ها رندر و جستجو درست کار می‌کند",
       "ok": true,
-      "evidence": "projects render 450ms (153 nodes), services 622ms, seed 14949ms"
+      "evidence": "projects render 410ms (153 nodes), services 583ms, seed 11777ms"
     },
     {
       "id": "B2",
@@ -315,7 +315,7 @@
       "area": "static",
       "name": "شکاف ترجمه: کلید گمشده‌ای در t()ها نیست (متن خام در UI)",
       "ok": true,
-      "evidence": "all 610 static keys resolve"
+      "evidence": "all 611 static keys resolve"
     }
   ]
 }
