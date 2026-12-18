@@ -5,6 +5,14 @@
        the install that is about to happen. */
     const _swHadController = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
     if ('serviceWorker' in navigator) {
+      /* B6: tell the worker the radio is back so it stops serving the shell from
+         the cache and goes back to network-first without waiting for a probe */
+      window.addEventListener('online', () => {
+        try {
+          const ctl = navigator.serviceWorker.controller;
+          if (ctl) ctl.postMessage({ type: 'NET_ONLINE' });
+        } catch (err) { /* no worker yet: nothing to tell */ }
+      });
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('sw.js').then(reg => {
           /* An update banner is only honest when THIS page load was already

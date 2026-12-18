@@ -2,12 +2,17 @@
    Strategy:
      • navigations  → network-first with a 4s timeout, fall back to the cached shell
        (guarantees a fresh app right after deploy, still works fully offline)
+       plus B6: once a navigation fails, the next ones are answered from the cache
+       INSTANTLY and revalidated in the background — deep in a machine room the
+       network is not coming back in 4 s, and paying that timeout on every launch
+       is seconds of blank screen each time. The flag resets as soon as a network
+       attempt succeeds, and when the window reports it is online again.
      • same-origin static assets → network-first with cached offline fallback
      • /api/ GETs → network-first, cached copy as offline fallback
      (defensive only: Z Lift has no backend today — all data is local; this branch
      exists so a future optional sync endpoint keeps working offline)
    Bump CACHE on every release so old shells are evicted. */
-const CACHE = 'zlift-pwa-v50';
+const CACHE = 'zlift-pwa-v51';
 const CORE = [
   './',
   './index.html',
@@ -69,6 +74,12 @@ const NAV_TIMEOUT = 4000;
    deadline. */
 const ASSET_TIMEOUT = 6000;
 
+/* B6: is the network still reachable? Set by the outcome of navigation fetches.
+   Lives in the worker instance, so a fresh worker starts optimistic (one slow
+   open at worst) and every handled navigation re-learns the truth. */
+let navNetworkHealthy = true;
+function markNavResult(ok) { navNetworkHealthy = !!ok; }
+
 function withTimeout(promise, ms, fallback) {
   return Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(fallback), ms))]);
 }
@@ -85,6 +96,9 @@ async function precacheOne(url) {
 
 self.addEventListener('message', e => {
   if (e.data === 'SKIP_WAITING') self.skipWaiting();
+  /* the window heard `online` before we did: trust the network again at once
+     instead of waiting for the next background revalidation */
+  if (e.data === 'NET_ONLINE' || (e.data && e.data.type === 'NET_ONLINE')) markNavResult(true);
 });
 
 self.addEventListener('install', e => {
@@ -113,6 +127,45 @@ function putInCache(request, response) {
   caches.open(CACHE).then(c => c.put(request, copy)).catch(() => {});
 }
 
+function shellFromCache() {
+  return caches.match('./index.html').then(hit => hit || caches.match('./'));
+}
+/* background revalidation: never blocks the response, only heals the flag */
+function revalidateNavigation(req) {
+  let attempt;
+  try { attempt = fetch(req); } catch (err) { markNavResult(false); return; }
+  attempt.then(res => {
+    if (!res || res.status !== 200) return;
+    putInCache('./index.html', res);
+    markNavResult(true);
+  }).catch(() => markNavResult(false));
+}
+function navigationResponse(req) {
+  /* network already known to be down: answer from the cache immediately and
+     revalidate behind the technician's back (B6) */
+  if (!navNetworkHealthy) {
+    return shellFromCache().then(hit => {
+      revalidateNavigation(req);
+      if (hit) return hit;
+      return fetch(req).then(res => { putInCache('./index.html', res); markNavResult(true); return res; })
+        .catch(() => Response.error());
+    });
+  }
+  return Promise.race([
+    fetch(req).then(res => { putInCache('./index.html', res); markNavResult(true); return res; }),
+    new Promise(resolve => setTimeout(() => resolve(null), NAV_TIMEOUT))
+  ])
+    .then(res => {
+      if (res) return res;
+      markNavResult(false);                       // timed out: assume still offline
+      return shellFromCache().then(hit => hit || fetch(req));
+    })
+    .catch(() => {
+      markNavResult(false);
+      return shellFromCache().then(hit => hit || Response.error());
+    });
+}
+
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;                 // writes always go to the network
@@ -124,14 +177,7 @@ self.addEventListener('fetch', e => {
 
   /* app shell: network-first so a new release shows up immediately */
   if (req.mode === 'navigate') {
-    e.respondWith(
-      Promise.race([
-        fetch(req).then(res => { putInCache('./index.html', res); return res; }),
-        new Promise(resolve => setTimeout(() => resolve(null), NAV_TIMEOUT))
-      ])
-        .then(res => res || caches.match('./index.html').then(hit => hit || fetch(req)))
-        .catch(() => caches.match('./index.html').then(hit => hit || caches.match('./')))
-    );
+    e.respondWith(navigationResponse(req));
     return;
   }
 
