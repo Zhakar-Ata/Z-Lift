@@ -678,6 +678,124 @@ function dataLayerOnly() {
   await T('L6 the article sheet offers recording and shows the note with a device-only warning',
     provUi.hasButton === true && provUi.hintAfter === true && provUi.showsEdition === true, JSON.stringify(provUi));
 
+  /* ==================================================================
+     M) service worker: cache-first after a failure (audit B6)
+     ------------------------------------------------------------------
+     sw.js is executed for real inside a vm with a stubbed CacheStorage and a
+     network that can be switched to down / hanging. Every claim below is a
+     measured behaviour of the shipped file, not a regex over its source.
+     ================================================================== */
+  console.log('\n== M) سرویس‌ورکر: پس از یک شکست، پوسته فوراً از کش ==');
+  const makeSwHarness = () => {
+    const state = { mode: 'up', fetches: 0, listeners: {} };
+    const store = new Map();
+    const abs = x => {
+      const raw = typeof x === 'string' ? x : (x && x.url) || String(x);
+      try { return new URL(raw, 'https://app.test/').href; } catch (e) { return raw; }
+    };
+    class FakeResponse {
+      constructor(body, status, type) { this._body = body; this.status = status === undefined ? 200 : status; this.type = type || 'basic'; this.ok = this.status >= 200 && this.status < 300; }
+      clone() { return new FakeResponse(this._body, this.status, this.type); }
+      text() { return Promise.resolve(String(this._body)); }
+      static error() { return new FakeResponse('', 0, 'error'); }
+    }
+    const cacheObj = {
+      put(req, res) { store.set(abs(req), res); return Promise.resolve(); },
+      match(req) { return Promise.resolve(store.get(abs(req))); },
+      keys() { return Promise.resolve([...store.keys()]); }
+    };
+    const cachesApi = {
+      open: () => Promise.resolve(cacheObj),
+      match: x => Promise.resolve(store.get(abs(x))),
+      keys: () => Promise.resolve(['zlift-pwa-test']),
+      delete: () => { store.clear(); return Promise.resolve(true); }
+    };
+    const fetchImpl = input => {
+      state.fetches++;
+      if (state.mode === 'hang') return new Promise(() => {});
+      if (state.mode === 'down') return Promise.reject(new TypeError('Failed to fetch'));
+      return Promise.resolve(new FakeResponse('NET'));
+    };
+    const selfObj = {
+      location: { origin: 'https://app.test', href: 'https://app.test/sw.js' },
+      addEventListener: (type, fn) => { state.listeners[type] = fn; },
+      skipWaiting: () => Promise.resolve(),
+      clients: { claim: () => Promise.resolve(), matchAll: () => Promise.resolve([]) }
+    };
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8'), vm.createContext({
+      self: selfObj, caches: cachesApi, fetch: fetchImpl, Response: FakeResponse, URL,
+      Promise, setTimeout, clearTimeout, console, Date, JSON, Object, Array, String,
+      Number, Error, TypeError, RegExp, Map, Set, Math
+    }), { filename: 'sw.js' });
+    const dispatch = (url, mode) => new Promise((resolve, reject) => {
+      let responded = null;
+      const event = {
+        request: { url: abs(url), method: 'GET', mode: mode || 'no-cors' },
+        respondWith: p => { responded = Promise.resolve(p); }
+      };
+      try { state.listeners.fetch(event); } catch (e) { reject(e); return; }
+      if (!responded) { resolve(undefined); return; }
+      responded.then(resolve, reject);
+    });
+    const seed = (url, body) => store.set(abs(url), new FakeResponse(body));
+    const seedShell = body => seed('./index.html', body);
+    const message = data => { if (state.listeners.message) state.listeners.message({ data }); };
+    return { state, dispatch, seed, seedShell, message, fetches: () => state.fetches, setMode: m => { state.mode = m; } };
+  };
+  const body = async res => (res && res.text ? await res.text() : String(res));
+  const ms = async fn => { const t = Date.now(); const r = await fn(); return { r, dt: Date.now() - t }; };
+
+  const sw1 = makeSwHarness();
+  sw1.seedShell('CACHED');
+  const navUp = await body(await sw1.dispatch('./', 'navigate'));
+  await T('M1 a healthy navigation is served by the network, not the cache', navUp === 'NET', navUp);
+
+  const sw2 = makeSwHarness();
+  sw2.seedShell('CACHED');
+  sw2.setMode('down');
+  const navDown = await body(await sw2.dispatch('./', 'navigate'));
+  await T('M2 a dead network still opens the app from the cached shell', navDown === 'CACHED', navDown);
+
+  sw2.setMode('up');
+  const second = await ms(() => sw2.dispatch('./', 'navigate'));
+  const secondBody = await body(second.r);
+  await T('M3 after one failure the next open is answered from cache at once (B6)',
+    secondBody === 'CACHED' && second.dt < 400, JSON.stringify({ body: secondBody, ms: second.dt }));
+  const third = await body(await sw2.dispatch('./', 'navigate'));
+  await T('M4 the background revalidation heals the shell without a reload', third === 'NET', third);
+
+  const sw3 = makeSwHarness();
+  sw3.seedShell('CACHED');
+  sw3.setMode('down');
+  await sw3.dispatch('./', 'navigate');
+  sw3.setMode('up');
+  sw3.message({ type: 'NET_ONLINE' });
+  const afterOnline = await body(await sw3.dispatch('./', 'navigate'));
+  await T('M5 the window reporting "online" goes straight back to network-first', afterOnline === 'NET', afterOnline);
+
+  const sw4 = makeSwHarness();
+  sw4.seedShell('CACHED');
+  sw4.setMode('hang');
+  const stalled = await ms(() => sw4.dispatch('./', 'navigate'));
+  const stalledBody = await body(stalled.r);
+  const reopened = await ms(() => sw4.dispatch('./', 'navigate'));
+  const reopenedBody = await body(reopened.r);
+  await T('M6 a stalled (not failed) network costs the timeout once, then never again',
+    stalledBody === 'CACHED' && stalled.dt >= 3500 && reopenedBody === 'CACHED' && reopened.dt < 400,
+    JSON.stringify({ firstOpenMs: stalled.dt, secondOpenMs: reopened.dt }));
+
+  const sw5 = makeSwHarness();
+  sw5.seedShell('CACHED');
+  sw5.seed('./css/app.css', 'CSS');
+  const assetUp = await body(await sw5.dispatch('./css/app.css'));
+  const sw6 = makeSwHarness();                 // fresh cache: nothing from the network yet
+  sw6.seedShell('CACHED');
+  sw6.seed('./css/app.css', 'CSS');
+  sw6.setMode('down');
+  const assetDown = await body(await sw6.dispatch('./css/app.css'));
+  await T('M7 static assets stay network-first and keep their own offline fallback',
+    assetUp === 'NET' && assetDown === 'CSS', JSON.stringify({ assetUp, assetDown }));
+
   console.log('\n\nRESULT: ' + pass + ' passed, ' + fail + ' failed');
   if (fail) { console.log('\nFAILURES:'); failures.forEach(f => console.log('  - ' + f)); }
   process.exit(fail ? 1 : 0);
