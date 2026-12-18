@@ -4,7 +4,15 @@ var CHECKLIST_TEMPLATES = [
     id: 'traction-install',
     type: 'traction',
     kind: 'install',
+    /* Design note (29.8.0): the ack page stays reserved for the audit, which is
+       ABOUT safety. Installation and maintenance are gated on every run by the
+       lock-out/tag-out gate instead (see hazard below): a specific, per-run
+       confirmation with a written isolation point beats a checkbox that a
+       technician learns to dismiss after the second visit. */
     riskLevel: 'caution',
+    /* working in the shaft with ropes, counterweight and the main supply live
+       until isolated — see checklistHazard() */
+    hazard: { isolation: true, energy: ['electrical', 'mechanical', 'height'] },
     title: { fa: 'چک‌لیست نصب آسانسور کششی', en: 'Traction Elevator Installation Checklist' },
     desc: { fa: 'مراحل نصب از شفت تا تحویل، بر اساس رویه‌های رایج و الزامات EN 81-20 / استاندارد ۶۳۰۳-۲۰', en: 'Installation steps from shaft to handover, per common practice and EN 81-20 / ISIRI 6303-20' },
     groups: [
@@ -75,6 +83,7 @@ var CHECKLIST_TEMPLATES = [
     type: 'hydraulic',
     kind: 'install',
     riskLevel: 'caution',
+    hazard: { isolation: true, energy: ['electrical', 'hydraulic', 'height'] },
     title: { fa: 'چک‌لیست نصب آسانسور هیدرولیک', en: 'Hydraulic Elevator Installation Checklist' },
     desc: { fa: 'نصب جک، پاوریونیت و راه‌اندازی مطابق رویه‌های رایج و EN 81-20', en: 'Jack, power unit installation and commissioning per EN 81-20' },
     groups: [
@@ -134,6 +143,7 @@ var CHECKLIST_TEMPLATES = [
     type: 'traction',
     kind: 'maintenance',
     riskLevel: 'caution',
+    hazard: { isolation: true, energy: ['electrical', 'mechanical', 'height'] },
     title: { fa: 'چک‌لیست سرویس دوره‌ای — کششی', en: 'Preventive Maintenance — Traction' },
     desc: { fa: 'بازدید دوره‌ای کامل بر اساس اجزای سیستم؛ هر مورد را قبول/مردود/غیرمرتبط علامت بزنید', en: 'Component-based periodic visit; mark each item pass/fail/N.A.' },
     groups: [
@@ -223,6 +233,7 @@ var CHECKLIST_TEMPLATES = [
     type: 'hydraulic',
     kind: 'maintenance',
     riskLevel: 'caution',
+    hazard: { isolation: true, energy: ['electrical', 'hydraulic', 'height'] },
     title: { fa: 'چک‌لیست سرویس دوره‌ای — هیدرولیک', en: 'Preventive Maintenance — Hydraulic' },
     desc: { fa: 'بازدید دوره‌ای کامل پاوریونیت، جک و ادوات ایمنی؛ قبول/مردود/غیرمرتبط', en: 'Full periodic visit: power unit, jack, safety devices; pass/fail/N.A.' },
     groups: [
@@ -303,6 +314,7 @@ var CHECKLIST_TEMPLATES = [
     type: 'both',
     kind: 'maintenance',
     riskLevel: 'critical',
+    hazard: { isolation: true, energy: ['electrical', 'mechanical', 'hydraulic', 'height'] },
     title: { fa: 'بازرسی ایمنی EN 81-20 (دوره‌ای)', en: 'EN 81-20 Safety Audit (periodic)' },
     desc: { fa: 'ممیزی الزامات ایمنی کلیدی EN 81-20 / ۶۳۰۳-۲۰ برای هر دو نوع آسانسور — موارد هیدرولیک را می‌توانید «غیرمرتبط» بزنید', en: 'Audit of key EN 81-20 / ISIRI 6303-20 safety requirements for both lift types — mark hydraulic items N.A. where not applicable' },
     groups: [
@@ -486,4 +498,158 @@ function detachChecklistElevatorRef(rec, deadProjectId) {
   if (!deadProjectId || rec.elevatorId !== deadProjectId) return false;
   rec.elevatorId = '';
   return true;
+}
+
+/* ================= RUN HISTORY (29.8.0) =================
+   One checklist instance is one (project, elevator, template) triple — but a
+   lift is inspected again next month and next year. Until 29.8.0 "start a new
+   run" reset `checked` in place on that same record, so the previous run's
+   answers were destroyed by the act of starting the next one. The audit
+   (`docs/AUDIT_2026-12-16.md` §C4) claimed runs were "stored per run"; they were
+   not. A technician who failed three door locks in March had no way to show it
+   in April, and a customer could not ask "what did you find last time?".
+
+   The fix keeps the identity model — and therefore the whole backup/migration/
+   multi-elevator story — untouched: the *same* record grows a `history[]` of
+   closed runs and a `runNumber`. Records written before 29.8.0 have neither
+   field and are treated as run 1 with no history, so every existing backup,
+   restore and merge keeps working byte-for-byte.
+
+   Invariants (pinned by `qa/checklist-runs.js`):
+     • a closed run is never mutated afterwards — it is an append-only snapshot;
+     • starting a run on an empty checklist archives nothing and does not
+       consume a run number (no junk history from opening a page);
+     • history entries survive backup, restore, merge, detach and migration. */
+
+var CHECKLIST_RUN_VALUE_OK = { 'pass': 1, 'fail': 1, 'na': 1 };
+
+function checklistRunNumber(rec) {
+  const n = +((rec && rec.runNumber) || 1);
+  return isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+}
+
+function checklistHistoryOf(rec) {
+  const h = rec && rec.history;
+  return Array.isArray(h) ? h.filter(x => x && typeof x === 'object') : [];
+}
+
+/* only real answers count: undefined / false / '' are "not touched yet" */
+function checklistAnswered(checked) {
+  if (!checked || typeof checked !== 'object') return 0;
+  let n = 0;
+  Object.keys(checked).forEach(k => {
+    const v = checked[k];
+    if (v === true || (typeof v === 'string' && CHECKLIST_RUN_VALUE_OK[v])) n++;
+  });
+  return n;
+}
+
+function checklistRunSummary(checked) {
+  const out = { pass: 0, fail: 0, na: 0, done: 0 };
+  if (checked && typeof checked === 'object') {
+    Object.keys(checked).forEach(k => {
+      const v = checked[k];
+      const s = v === true || v === 'pass' ? 'pass' : v === 'fail' ? 'fail' : v === 'na' ? 'na' : '';
+      if (s) { out[s]++; out.done++; }
+    });
+  }
+  return out;
+}
+
+/* Turn the live answers into an immutable snapshot. Returns null when there is
+   nothing to preserve, which is what keeps an untouched checklist from filling
+   the history with empty runs. */
+function checklistRunSnapshot(rec, meta) {
+  const m = meta || {};
+  const src = rec && rec.checked && typeof rec.checked === 'object' ? rec.checked : {};
+  const clean = {};
+  Object.keys(src).forEach(k => {
+    const v = src[k];
+    if (v === true) clean[k] = 'pass';
+    else if (typeof v === 'string' && CHECKLIST_RUN_VALUE_OK[v]) clean[k] = v;
+  });
+  const done = Object.keys(clean).length;
+  if (!done) return null;
+  return {
+    runNumber: checklistRunNumber(rec),
+    startedAt: +((rec && rec.runStartedAt) || (rec && rec.createdAt) || 0),
+    closedAt: +m.closedAt || Date.now(),
+    closedReason: String(m.reason || 'new-run'),
+    closedBy: String(m.by || ''),
+    answered: done,
+    summary: checklistRunSummary(clean),
+    checked: clean
+  };
+}
+
+/* Close the current run and open the next one. Mutates `rec` on purpose (it is
+   the live row the caller then persists) and returns the archived snapshot, or
+   null when the run was empty. */
+function checklistStartNewRun(rec, meta) {
+  if (!rec || typeof rec !== 'object') return null;
+  const snap = checklistRunSnapshot(rec, meta);
+  const history = checklistHistoryOf(rec).slice();
+  if (snap) history.push(snap);
+  rec.history = history;
+  rec.checked = {};
+  rec.runNumber = snap ? checklistRunNumber(rec) + 1 : checklistRunNumber(rec);
+  rec.runStartedAt = Date.now();
+  return snap;
+}
+
+/* Union of two histories, de-duplicated by run number (the same run copied
+   between two phones must not appear twice). Sorted ascending so the record is
+   deterministic and the backup checksum does not depend on merge order. */
+function mergeChecklistHistory(base, other) {
+  const byRun = new Map();
+  const add = (list) => (Array.isArray(list) ? list : []).forEach(entry => {
+    if (!entry || typeof entry !== 'object') return;
+    const n = +entry.runNumber;
+    if (!isFinite(n) || n < 1) return;
+    const prev = byRun.get(n);
+    if (!prev) { byRun.set(n, entry); return; }
+    /* same run on both sides: keep the richer snapshot, never lose answers */
+    const pn = prev.answered != null ? +prev.answered : checklistAnswered(prev.checked);
+    const en = entry.answered != null ? +entry.answered : checklistAnswered(entry.checked);
+    if (en > pn) byRun.set(n, entry);
+  });
+  add(base && base.history);
+  add(other && other.history);
+  return Array.from(byRun.values()).sort((a, b) => (+a.runNumber) - (+b.runNumber));
+}
+
+/* A record's run must be identifiable in the safety log: same template, same
+   project/elevator context, same run number. */
+function checklistRunKey(templateId, projectId, elevatorId, runNumber) {
+  /* readable on purpose: this string ends up inside a backup file that a human
+     may open, so it must not be full of NUL separators */
+  const s = v => encodeURIComponent(String(v == null ? '' : v));
+  return [s(templateId), s(projectId), s(elevatorId), s(runNumber)].join('|');
+}
+
+/* ================= HAZARD / ISOLATION (LOTO) =================
+   Nothing here is a citation of a standard: it is the app refusing to let a
+   technician *record* work on live equipment without recording that they
+   isolated it first. The wording deliberately does not claim EN 81 / ISIRI
+   conformance for lock-out procedure — companies and local rules own that. */
+var CHECKLIST_ENERGY_LABELS = {
+  electrical: { fa: 'برق (تغذیهٔ اصلی و مدار فرمان)', en: 'Electrical (main supply and control circuit)' },
+  mechanical: { fa: 'انرژی مکانیکی ذخیره‌شده (وزنه، فنر، بکسل)', en: 'Stored mechanical energy (counterweight, springs, ropes)' },
+  hydraulic: { fa: 'فشار هیدرولیک (پمپ، آکومولاتور، شیلنگ)', en: 'Hydraulic pressure (power unit, accumulator, hoses)' },
+  height: { fa: 'کار در ارتفاع / داخل چاه', en: 'Work at height / inside the shaft' }
+};
+
+function checklistHazard(tp) {
+  const h = tp && tp.hazard;
+  if (!h || typeof h !== 'object') return { isolation: false, energy: [] };
+  const energy = Array.isArray(h.energy) ? h.energy.filter(e => CHECKLIST_ENERGY_LABELS[e]) : [];
+  return { isolation: !!h.isolation, energy };
+}
+
+/* The stored confirmations for one run, newest first. */
+function lotoLogsFor(safetyLogs, templateId, projectId, elevatorId, runNumber) {
+  const want = checklistRunKey(templateId, projectId, elevatorId, runNumber);
+  return (Array.isArray(safetyLogs) ? safetyLogs : [])
+    .filter(l => l && l.kind === 'loto' && l.runKey === want)
+    .sort((a, b) => (+b.ts || 0) - (+a.ts || 0));
 }

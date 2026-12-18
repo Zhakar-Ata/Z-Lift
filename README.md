@@ -3,7 +3,7 @@
 **اپلیکیشن وب پیشرونده (PWA) و کاملاً آفلاین** برای تکنسین‌های آسانسور: ساختمان‌های چندآسانسوره، گزارش سرویس با عکس و امضا، چک‌لیست EN 81-20/50، عیب‌یابی تعاملی، محاسبات مهندسی، فاکتور و قرارداد، تقویم جلالی و پشتیبان‌گیری امن — بدون هیچ سرور یا بک‌اندی؛ همهٔ داده روی خودِ دستگاه می‌ماند.
 
 [![CI](https://github.com/Zhakar-Ata/Z-Lift/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhakar-Ata/Z-Lift/actions/workflows/ci.yml)
-· نسخهٔ `29.7.9` · فرمت بکاپ `v8` · طرح داده `v3` · فارسی/English · راست‌چین
+· نسخهٔ `29.8.0` · فرمت بکاپ `v8` · طرح داده `v3` · فارسی/English · راست‌چین
 
 <p>
   <img src="assets/store/shot-dashboard.png" width="230" alt="داشبورد امروز" />
@@ -15,7 +15,7 @@
 
 - **ساختمان و آسانسورها (چندشفته):** هر ساختمان چند آسانسور مستقل دارد؛ سرویس، چک‌لیست، قطعه، قرارداد و اندازه‌گیری به همان شفت وصل است و داشبورد موعد هر شفت را جدا نشان می‌دهد. برای هر شفت یک QR چاپی جدا هم ساخته می‌شود تا با اسکن، مستقیم روی همان شفت باز شود.
 - **گزارش سرویس و تعمیرات:** عکس فشرده‌شده، امضای مشتری روی بوم، قطعات مصرفی از انبار، چاپ رسید A4، تأیید مشتری و اشتراک‌گذاری.
-- **چک‌لیست استاندارد EN 81-20/50** با وضعیت بندبه‌بند و ذخیرهٔ خودکار پیش‌نویس؛ **عیب‌یابی تعاملی** با ۲۲ سناریوی دوزبانهٔ گام‌به‌گام؛ **محاسبات مهندسی** و پارامترهای درایو VVVF.
+- **چک‌لیست استاندارد EN 81-20/50** با وضعیت بندبه‌بند، ذخیرهٔ خودکار پیش‌نویس و **سابقهٔ ران‌ها** (شروع ران تازه، ران قبلی را بایگانی می‌کند و پاک نمی‌کند)؛ قبل از ثبت هر پاسخ در چک‌لیست نصب/نگهداری، **تأیید قفل و برچسب‌گذاری (LOTO)** با نقطهٔ ایزولهٔ نوشته‌شده برای همان ران الزامی است؛ **عیب‌یابی تعاملی** با ۲۲ سناریوی دوزبانهٔ گام‌به‌گام؛ **محاسبات مهندسی** و پارامترهای درایو VVVF.
 - **مالی:** فاکتور رسمی با شمارهٔ یکتای هر دستگاه (`ZL-…`)، مالیات و تخفیف، گردش حساب و قرارداد سرویس سالانه؛ انبار قطعات با هشدار اتمام.
 - **اندازه‌گیری ساختاریافتهٔ بازرسی** (چاهک، فاصله‌ها، مقاومت‌ها، سرعت، جریان و…) با چاپ برگهٔ اندازه‌گیری.
 - **تقویم جلالی و یادآور موعد سرویس**، به‌همراه اپلیکیشن نصب‌شونده با میانبرهای «سرویس جدید» و «ساختمان‌ها».
@@ -59,13 +59,13 @@ python3 -m http.server 8080
 
 ```bash
 npm install
-npm test               # سوئیت‌های اصلی — ۵۵۳ چک (شامل hardening)
+npm test               # سوئیت‌های اصلی — ۵۸۱ چک (شامل hardening و ران‌های چک‌لیست)
 npm run test:real-user # ممیزی کاربران واقعی — ۵۳ چک
 npm run test:personas  # پرسوناهای میدانی — ۴۵ چک
 npm run test:elevators # پین‌های چندآسانسوری — ۹ چک
 npm run test:platform  # پلتفرم: امنیت، QR، CSV، ادغام بکاپ — ۲۱ چک
 npm run test:android   # شبیه‌ساز اندروید روی Chromium واقعی — ۱۶ چک
-npm run test:device    # ردیف‌های «فقط دستگاه» روی Chromium واقعی — ۱۳ چک + ۶ اسکیپ صادقانه
+npm run test:device    # ردیف‌های «فقط دستگاه» روی Chromium واقعی — ۱۴ چک + ۶ اسکیپ صادقانه
 npm run test:all       # همهٔ سوئیت‌های jsdom (همان چیزی که CI اجرا می‌کند)
 npm run lint           # بررسی صحت کد (ESLint)
 ```
@@ -86,4 +86,4 @@ npm run lint           # بررسی صحت کد (ESLint)
 
 ## English
 
-**Z Lift** is an offline-first PWA for elevator service technicians (Persian RTL first, full English UI): multi-elevator buildings, service reports with photo + customer signature, EN 81-20/50 checklists, step-by-step diagnostics, engineering calculators, invoicing with per-device unique numbers, a Jalali calendar, and verified local backups with two-device merge import. No backend — data never leaves the device except in backup files the user exports. 710 automated checks (jsdom suites + a real-Chromium Android simulation) run in CI on every change.
+**Z Lift** is an offline-first PWA for elevator service technicians (Persian RTL first, full English UI): multi-elevator buildings, service reports with photo + customer signature, EN 81-20/50 checklists, step-by-step diagnostics, engineering calculators, invoicing with per-device unique numbers, a Jalali calendar, and verified local backups with two-device merge import. No backend — data never leaves the device except in backup files the user exports. 739 automated checks (jsdom suites, a real-Chromium Android simulation, and a real-Chromium run with the service worker online/offline) run in CI on every change. Checklist answers are kept per run — starting a new run archives the previous one instead of overwriting it — and every installation and maintenance checklist is gated behind a recorded lock-out/tag-out confirmation.

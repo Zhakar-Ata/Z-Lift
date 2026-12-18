@@ -821,6 +821,7 @@ function openMergeReportModal(report) {
       ${(report.conflicts || []).length ? `<p style="font-size:12.5px;margin-top:10px">⚠️ ${faNum(report.conflicts.length)} · ${t('mergeConflictsN')}</p>` : ''}
       ${(report.orphaned || []).length ? `<p style="font-size:12.5px;margin-top:6px">🧩 ${faNum(report.orphaned.length)} · ${t('mergeOrphanedN')}</p>` : ''}
       ${(report.renumbered || []).length ? `<p style="font-size:12.5px;margin-top:6px">🧾 ${faNum(report.renumbered.length)} · ${t('mergeRenumberedN')}: ${report.renumbered.slice(0, 6).map(r => esc(r.from) + ' ← ' + esc(r.to)).join(' · ')}</p>` : ''}
+      ${(report.historyMerged || []).length ? `<p style="font-size:12.5px;margin-top:6px">🕘 ${faNum(report.historyMerged.length)} · ${t('mergeHistoryN')}</p>` : ''}
       <p style="font-size:12px;color:var(--text-3);margin-top:12px">${t('mergeSettingsNote')}</p>
     </div>
     <div class="modal-foot"><button class="btn btn-primary" onclick="closeModal()">${t('close')}</button></div>`, { size: 'md' });
