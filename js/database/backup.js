@@ -483,6 +483,102 @@ async function restoreAutoBackup(idx) {
   return true;
 }
 
+/* ---- B7: chunked serialisation -------------------------------------------
+   A photo-heavy backup used to become one string in a single
+   JSON.stringify(backup, null, 2): a multi-second synchronous block, frozen
+   screen, and on Android a real chance of "app isn't responding" — during the
+   one operation a technician performs before wiping a phone. The payload is now
+   encoded in pieces, yielding to the event loop between chunks, and the pieces
+   are handed to the Blob as they are (no final giant join).
+
+   The output is byte-identical to JSON.stringify(value, null, 2); tests N1/N2
+   pin that, because the file format is a contract with every device that
+   already holds an export. Input is plain JSON data (no Date/toJSON), which is
+   what every backup payload is. */
+var BACKUP_CHUNK_CHARS = 512 * 1024;
+function _jsonIndent(depth) { return depth ? '  '.repeat(depth) : ''; }
+function* _jsonPieces(value, depth) {
+  if (value !== null && typeof value === 'object' && typeof value.toJSON === 'function') {
+    const flat = value.toJSON();
+    yield* _jsonPieces(flat === value ? null : flat, depth);
+    return;
+  }
+  if (value === null || typeof value !== 'object') { yield JSON.stringify(value); return; }
+  if (Array.isArray(value)) {
+    if (!value.length) { yield '[]'; return; }
+    yield '[\n';
+    for (let i = 0; i < value.length; i++) {
+      yield _jsonIndent(depth + 1);
+      const item = value[i];
+      if (item === undefined || typeof item === 'function') yield 'null';
+      else yield* _jsonPieces(item, depth + 1);
+      yield i === value.length - 1 ? '\n' : ',\n';
+    }
+    yield _jsonIndent(depth) + ']';
+    return;
+  }
+  const keys = Object.keys(value).filter(k => value[k] !== undefined && typeof value[k] !== 'function');
+  if (!keys.length) { yield '{}'; return; }
+  yield '{\n';
+  for (let i = 0; i < keys.length; i++) {
+    yield _jsonIndent(depth + 1) + JSON.stringify(keys[i]) + ': ';
+    yield* _jsonPieces(value[keys[i]], depth + 1);
+    yield i === keys.length - 1 ? '\n' : ',\n';
+  }
+  yield _jsonIndent(depth) + '}';
+}
+/* Returns the finished document as an array of chunks, ready for `new Blob(parts)`. */
+async function stringifyChunked(value, onProgress) {
+  const parts = [];
+  let buf = '';
+  let built = 0;
+  for (const piece of _jsonPieces(value, 0)) {
+    buf += piece;
+    if (buf.length >= BACKUP_CHUNK_CHARS) {
+      parts.push(buf);
+      built += buf.length;
+      buf = '';
+      if (onProgress) onProgress(built);
+      await new Promise(resolve => setTimeout(resolve, 0));   // let the UI paint
+    }
+  }
+  if (buf) { parts.push(buf); built += buf.length; }
+  if (onProgress) onProgress(built);
+  return parts;
+}
+
+/* A visual progress card that is NOT a modal: the backup sheet stays behind it,
+   taps are simply swallowed, and nothing is pushed onto the modal stack (so a
+   failing export can never leave a stuck dialog). */
+function openExportProgress() {
+  try {
+    const el = document.createElement('div');
+    el.id = 'bkExportProgress';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.38);padding:20px';
+    el.innerHTML = `<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:16px;padding:20px 22px;max-width:320px;width:100%;text-align:center;box-shadow:var(--shadow)">
+      <div style="font-size:14.5px;font-weight:800;margin-bottom:12px">💾 ${esc(t('bkBuilding'))}</div>
+      <div class="mini-progress"><div class="fill" id="bkProgFill" style="width:8%"></div></div>
+      <div id="bkProgText" style="margin-top:9px;font-size:12.5px;color:var(--text-2)">0 ${LANG === 'fa' ? 'مگابایت' : 'MB'}</div>
+    </div>`;
+    document.body.appendChild(el);
+    return el;
+  } catch (e) { return null; }
+}
+function updateExportProgress(el, builtChars, chunkCount) {
+  if (!el || !el.isConnected) return;
+  const text = $('#bkProgText');
+  const fill = $('#bkProgFill');
+  if (text) text.textContent = faNum((builtChars / 1048576).toFixed(1)) + ' ' + (LANG === 'fa' ? 'مگابایت' : 'MB');
+  /* the bar shows activity (it cannot know the final size without a second
+     walk), so it never claims to be a percentage: capped at 96% */
+  if (fill) fill.style.width = Math.min(96, 8 + (chunkCount || 1) * 4) + '%';
+}
+function closeExportProgress(el) {
+  try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* already gone */ }
+}
+
 function openBackupModal() {
   openModal(`
     <div class="modal-head"><h3>💾 ${t('backupLocalTitle')}</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
@@ -586,6 +682,7 @@ function openBackupModal() {
     $('#bkBigGo').onclick = () => { closeModal(); runBackupExport(); };
   };
   async function runBackupExport() {
+    let prog = null;
     try {
       const d = await api('/backup');
       const audit = auditBackupData(d.backup, { requireTimestamps: true });
@@ -593,10 +690,20 @@ function openBackupModal() {
       const backup = enrichBackupMetadata(d.backup);
       const verified = validateBackup(backup);
       if (!verified.ok) throw new Error('backup-validation:' + verified.why);
-      downloadBlob(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }), backupFileName(backup.exportedAt));
+      /* the progress card appears only once there is something to report: a
+         small backup finishes before the first paint, and a card that flashes
+         for 30 ms is worse than no card at all */
+      let chunks = 0;
+      const parts = await stringifyChunked(backup, built => {
+        chunks++;
+        if (!prog && built >= BACKUP_CHUNK_CHARS) prog = openExportProgress();
+        if (prog) updateExportProgress(prog, built, chunks);
+      });
+      downloadBlob(new Blob(parts, { type: 'application/json' }), backupFileName(backup.exportedAt));
       localStorage.setItem(EXTERNAL_BACKUP_LAST_KEY, String(Date.now()));
       toast(t('backupDone'));
     } catch (e) { toast((e && e.message && e.message.indexOf('backup-validation:') === 0) ? t('backupInvalid') + ' (' + e.message.replace('backup-validation:', '') + ')' : errMsg(e), 'err'); }
+    finally { closeExportProgress(prog); }
   }
   $('#bkImport').onclick = () => $('#bkFile').click();
   $('#bkFile').onchange = () => {
