@@ -38,10 +38,22 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run test:android
+      # the device-only claims (docs/DEVICE_QA.md §11) executed against a real
+      # origin that is switched to hang mid-run — see qa/device-run.js
+      - run: npm run test:device
       - name: Upload phone screenshots on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: android-shots
           path: qa/android-shots
+          if-no-files-found: ignore
+      - name: Upload device-run evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: device-run
+          path: |
+            qa/device-shots
+            qa/device-run-results.json
           if-no-files-found: ignore

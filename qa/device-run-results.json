@@ -1,0 +1,122 @@
+{
+  "generatedAt": "2026-12-18T18:26:41.561Z",
+  "pass": 13,
+  "fail": 0,
+  "skipped": 6,
+  "results": [
+    {
+      "id": "11.1a",
+      "claim": "a healthy origin serves a fresh build",
+      "ok": true,
+      "evidence": "build=build-1, 214 ms, controlled=true"
+    },
+    {
+      "id": "11.1b",
+      "claim": "first open on a hanging origin costs the 4 s deadline, not more",
+      "ok": true,
+      "evidence": "4202 ms, served shell build=build-1"
+    },
+    {
+      "id": "11.1c",
+      "claim": "the NEXT open on the same hanging origin is instant (B6)",
+      "ok": true,
+      "evidence": "144 ms"
+    },
+    {
+      "id": "11.2a",
+      "claim": "the background revalidation heals the shell without a reload",
+      "ok": true,
+      "evidence": "cache-first=459 ms (build=build-1) → healed 201 ms (build=build-2)"
+    },
+    {
+      "id": "11.2b",
+      "claim": "the window reporting online returns the worker to network-first at once",
+      "ok": true,
+      "evidence": "build=build-3 right after 'online'"
+    },
+    {
+      "id": "11.5",
+      "claim": "zero / empty input never renders NaN or ∞",
+      "ok": true,
+      "evidence": "{\"c4\":\"⚠️ ورودی‌های لازم را وارد کنید: تعداد بکسل، نیروی گسیختگی هر بکسل، وزن کابین، ظرفیت، بکسل‌\",\"c5\":\"⚠️ ورودی‌های لازم را وارد کنید: جرم کل روی جک (کابین+بار)، قطر پیستون، سیستم (1 مستقیم / 2\",\"c10\":\"⚠️ ورودی‌های لاز"
+    },
+    {
+      "id": "11.7",
+      "claim": "a hostile building name stays text (no element is created)",
+      "ok": true,
+      "evidence": "{\"created\":{\"ok\":true,\"id\":\"e6991b529789475b\",\"name\":\"\\\"><img src=x data-qa=pwn>\"},\"route\":\"/projects\",\"injected\":0,\"brokenImgs\":0,\"textSeen\":true}"
+    },
+    {
+      "id": "11.3",
+      "claim": "a source note is recorded through the UI and survives a reload",
+      "ok": true,
+      "evidence": "badge=\"📝 ثبت‌شده توسط کاربر — تطبیق با منبع را خودت انجام داده‌ای\" persisted=true"
+    },
+    {
+      "id": "11.6a",
+      "claim": "the photo library is big enough to matter",
+      "ok": true,
+      "evidence": "{\"n\":40,\"count\":40}"
+    },
+    {
+      "id": "11.6b",
+      "claim": "the export shows progress, does not freeze the UI, and writes a real file",
+      "ok": true,
+      "evidence": "2.30 MB, 40 photos, progress card seen, longest main-thread task 177 ms"
+    },
+    {
+      "id": "11.4",
+      "claim": "the device-only source note is NOT inside the exported file",
+      "ok": true,
+      "evidence": "note absent from the export"
+    },
+    {
+      "id": "11.8",
+      "claim": "a second account cannot see the first account's buildings",
+      "ok": true,
+      "evidence": "api=[] domLeak=false"
+    },
+    {
+      "id": "E1",
+      "claim": "no uncaught page error during the whole run",
+      "ok": true,
+      "evidence": "0 pageerror"
+    },
+    {
+      "id": "1.1",
+      "claim": "home-screen install gesture",
+      "ok": null,
+      "evidence": "SKIPPED: needs the OS install UI"
+    },
+    {
+      "id": "4.1",
+      "claim": "camera capture",
+      "ok": null,
+      "evidence": "SKIPPED: needs camera hardware (the file picker path is covered by android-sim 4.2)"
+    },
+    {
+      "id": "9.1",
+      "claim": "OS notification permission",
+      "ok": null,
+      "evidence": "SKIPPED: needs the system permission dialog"
+    },
+    {
+      "id": "10.3/10.4",
+      "claim": "system font scale & physical rotation",
+      "ok": null,
+      "evidence": "SKIPPED: needs OS-level settings"
+    },
+    {
+      "id": "—",
+      "claim": "TalkBack / screen-reader output",
+      "ok": null,
+      "evidence": "SKIPPED: needs a real device with a screen reader"
+    },
+    {
+      "id": "—",
+      "claim": "Safari / iOS engine",
+      "ok": null,
+      "evidence": "SKIPPED: needs WebKit hardware"
+    }
+  ]
+}

@@ -14,7 +14,7 @@
       "area": "pbkdf2",
       "name": "ثبت‌نام جدید رمز را با PBKDF2 ذخیره می‌کند (v3 + شمارندهٔ تکرار)",
       "ok": true,
-      "evidence": "v3$250000$fJhb… iters=250000"
+      "evidence": "v3$250000$lDuF… iters=250000"
     },
     {
       "id": "W2",
@@ -35,7 +35,7 @@
       "area": "pbkdf2",
       "name": "رکورد v3 دست‌کاری‌شده (هش خراب / تکرار نجومی) رد می‌شود و اپ قفل یا کرش نمی‌کند",
       "ok": true,
-      "evidence": "tampered rejected in 1ms (invalid_credentials)"
+      "evidence": "tampered rejected in 2ms (invalid_credentials)"
     },
     {
       "id": "W5",
@@ -49,7 +49,7 @@
       "area": "shaft-qr",
       "name": "لینک QR شفت، پارامتر elevator دارد و لینک ساختمان ساده می‌ماند",
       "ok": true,
-      "evidence": "http://localhost:4173/index.html#/projects/e42ed4442ad2cf24?elevator=3bf409ea97e8ef0d"
+      "evidence": "http://localhost:4173/index.html#/projects/d4ae19e6cf0fed97?elevator=a1cdb7743eee2aa0"
     },
     {
       "id": "Q2",

@@ -453,7 +453,11 @@ function dataLayerOnly() {
   await T('F7 precache has a per-asset deadline so one stalled file cannot block install',
     /ASSET_TIMEOUT/.test(sw) && /precacheOne/.test(sw) && /withTimeout\(fetchFresh\(url\)/.test(sw) && !/addAll\(CORE\)/.test(sw), '');
   await T('F8 static assets fall back to the cached copy on a stalled network',
-    /withTimeout\(fetch\(req\)[\s\S]{0,120}caches\.match\(req\)/.test(sw), '');
+    /withTimeout\(fetch\(req\)[\s\S]{0,260}caches\.match\(req\)/.test(sw) && /markNavResult\(false\);\s*\/\/.*hanging/.test(sw), '');
+  await T('F9 an asset cache miss fails fast instead of retrying the hanging network',
+    !/hit \|\| fetch\(req\)/.test(sw) && /caches\.match\(req\)\.then\(hit => hit \|\| Response\.error\(\)\)/.test(sw), '');
+  await T('F10 known-bad network serves assets cache-first (found by qa/device-run.js)',
+    /if \(!navNetworkHealthy\) \{\s*e\.respondWith\(\s*caches\.match\(req\)/.test(sw), '');
 
   /* ==================================================================
      H) hostile record fields cannot inject markup

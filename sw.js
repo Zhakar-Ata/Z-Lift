@@ -12,7 +12,7 @@
      (defensive only: Z Lift has no backend today — all data is local; this branch
      exists so a future optional sync endpoint keeps working offline)
    Bump CACHE on every release so old shells are evicted. */
-const CACHE = 'zlift-pwa-v52';
+const CACHE = 'zlift-pwa-v53';
 const CORE = [
   './',
   './index.html',
@@ -158,7 +158,9 @@ function navigationResponse(req) {
     .then(res => {
       if (res) return res;
       markNavResult(false);                       // timed out: assume still offline
-      return shellFromCache().then(hit => hit || fetch(req));
+      /* the shell is precached, so a miss here means a broken cache — failing
+         fast beats retrying a network that just missed its deadline */
+      return shellFromCache().then(hit => hit || Response.error());
     })
     .catch(() => {
       markNavResult(false);
@@ -194,10 +196,37 @@ self.addEventListener('fetch', e => {
   if (!sameOrigin) return;                         // do not cache external fonts/CDNs; they may fail without breaking the app
 
   /* static assets: network-first for same-origin files to avoid old HTML/new JS
-     mismatches after deploy; cached entries keep the PWA usable offline. */
+     mismatches after deploy; cached entries keep the PWA usable offline.
+     Two behaviours matter on a hanging network (B6, found by qa/device-run.js):
+       • once the network is known to hang, the cache is not a fallback but the
+         answer — otherwise each of the ~44 scripts waits out ASSET_TIMEOUT before
+         its cached copy is used and the app needs tens of seconds to boot;
+       • a cache miss must fail fast. The old "fallback of a fallback" retried the
+         network and could keep the parser blocked forever. */
+  if (!navNetworkHealthy) {
+    e.respondWith(
+      caches.match(req).then(hit => {
+        if (!hit) return withTimeout(fetch(req).then(res => { putInCache(req, res); markNavResult(true); return res; }), ASSET_TIMEOUT, null)
+          .then(res => res || Response.error())
+          .catch(() => Response.error());
+        /* cached copy now, refresh quietly for the next launch */
+        withTimeout(fetch(req).then(res => { putInCache(req, res); markNavResult(true); return res; }), ASSET_TIMEOUT, null)
+          .catch(() => {});
+        return hit;
+      })
+    );
+    return;
+  }
   e.respondWith(
-    withTimeout(fetch(req).then(res => { putInCache(req, res); return res; }), ASSET_TIMEOUT, null)
-      .then(res => res || caches.match(req).then(hit => hit || fetch(req)))
-      .catch(() => caches.match(req).then(hit => hit || Response.error()))
+    withTimeout(fetch(req).then(res => { putInCache(req, res); markNavResult(true); return res; }), ASSET_TIMEOUT, null)
+      .then(res => {
+        if (res) return res;
+        markNavResult(false);                       // an asset deadline blown = network is hanging
+        return caches.match(req).then(hit => hit || Response.error());
+      })
+      .catch(() => {
+        markNavResult(false);
+        return caches.match(req).then(hit => hit || Response.error());
+      })
   );
 });

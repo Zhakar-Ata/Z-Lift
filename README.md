@@ -3,7 +3,7 @@
 **اپلیکیشن وب پیشرونده (PWA) و کاملاً آفلاین** برای تکنسین‌های آسانسور: ساختمان‌های چندآسانسوره، گزارش سرویس با عکس و امضا، چک‌لیست EN 81-20/50، عیب‌یابی تعاملی، محاسبات مهندسی، فاکتور و قرارداد، تقویم جلالی و پشتیبان‌گیری امن — بدون هیچ سرور یا بک‌اندی؛ همهٔ داده روی خودِ دستگاه می‌ماند.
 
 [![CI](https://github.com/Zhakar-Ata/Z-Lift/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhakar-Ata/Z-Lift/actions/workflows/ci.yml)
-· نسخهٔ `29.7.8` · فرمت بکاپ `v8` · طرح داده `v3` · فارسی/English · راست‌چین
+· نسخهٔ `29.7.9` · فرمت بکاپ `v8` · طرح داده `v3` · فارسی/English · راست‌چین
 
 <p>
   <img src="assets/store/shot-dashboard.png" width="230" alt="داشبورد امروز" />
@@ -59,17 +59,18 @@ python3 -m http.server 8080
 
 ```bash
 npm install
-npm test               # سوئیت‌های اصلی — ۵۵۱ چک (شامل hardening)
+npm test               # سوئیت‌های اصلی — ۵۵۳ چک (شامل hardening)
 npm run test:real-user # ممیزی کاربران واقعی — ۵۳ چک
 npm run test:personas  # پرسوناهای میدانی — ۴۵ چک
 npm run test:elevators # پین‌های چندآسانسوری — ۹ چک
 npm run test:platform  # پلتفرم: امنیت، QR، CSV، ادغام بکاپ — ۲۱ چک
 npm run test:android   # شبیه‌ساز اندروید روی Chromium واقعی — ۱۶ چک
+npm run test:device    # ردیف‌های «فقط دستگاه» روی Chromium واقعی — ۱۳ چک + ۶ اسکیپ صادقانه
 npm run test:all       # همهٔ سوئیت‌های jsdom (همان چیزی که CI اجرا می‌کند)
 npm run lint           # بررسی صحت کد (ESLint)
 ```
 
-مجموع **۶۹۵ چک خودکار** که روی هر Pull Request با GitHub Actions اجرا می‌شوند؛
+مجموع **۷۱۰ چک خودکار** که روی هر Pull Request با GitHub Actions اجرا می‌شوند؛
 `test:all` همان فهرست CI است تا هیچ سوئیتی فقط روی دستگاه خودتان سبز نماند. چک‌لیست نهایی روی گوشی واقعی: [`docs/DEVICE_QA.md`](docs/DEVICE_QA.md).
 
 ## اسناد
@@ -85,4 +86,4 @@ npm run lint           # بررسی صحت کد (ESLint)
 
 ## English
 
-**Z Lift** is an offline-first PWA for elevator service technicians (Persian RTL first, full English UI): multi-elevator buildings, service reports with photo + customer signature, EN 81-20/50 checklists, step-by-step diagnostics, engineering calculators, invoicing with per-device unique numbers, a Jalali calendar, and verified local backups with two-device merge import. No backend — data never leaves the device except in backup files the user exports. 695 automated checks (jsdom suites + a real-Chromium Android simulation) run in CI on every change.
+**Z Lift** is an offline-first PWA for elevator service technicians (Persian RTL first, full English UI): multi-elevator buildings, service reports with photo + customer signature, EN 81-20/50 checklists, step-by-step diagnostics, engineering calculators, invoicing with per-device unique numbers, a Jalali calendar, and verified local backups with two-device merge import. No backend — data never leaves the device except in backup files the user exports. 710 automated checks (jsdom suites + a real-Chromium Android simulation) run in CI on every change.

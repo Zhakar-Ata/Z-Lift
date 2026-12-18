@@ -1,8 +1,8 @@
 /* ================= VERSION SINGLE SOURCE OF TRUTH ================= */
-var APP_VERSION = '29.7.8';
+var APP_VERSION = '29.7.9';
 var DB_SCHEMA_VERSION = 3;
 var BACKUP_FORMAT_VERSION = 8;
-var CACHE_VERSION = 'zlift-pwa-v52';
+var CACHE_VERSION = 'zlift-pwa-v53';
 /* Display badge shown on Settings / about */
 var APP_BUILD = '2026-12-15';
 

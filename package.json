@@ -1,6 +1,6 @@
 {
   "name": "z-lift",
-  "version": "29.7.8",
+  "version": "29.7.9",
   "description": "Z Lift — offline-first PWA for elevator service technicians (FA/EN, RTL): multi-elevator buildings, service reports with photo & signature, EN 81-20 checklists, diagnostics, invoicing, verified local backups.",
   "private": true,
   "homepage": "https://github.com/Zhakar-Ata/Z-Lift",
@@ -34,6 +34,7 @@
     "test:elevators": "node qa/elevators.js",
     "test:platform": "node qa/platform.js",
     "test:android": "node qa/android-sim.js",
+    "test:device": "node qa/device-run.js",
     "lint": "eslint .",
     "shots:store": "node qa/store-shots.js",
     "shots:splash": "node qa/splash-shot.js"
