@@ -577,6 +577,94 @@ function standardRecord(article, set) {
 
 var stdQuery = '';
 var stdCat = 'all';
+/* ---- per-device source annotations (audit B5) --------------------------------
+   The app ships no standard text, so every record is UNVERIFIED and stays that
+   way. What was missing is the other half: a technician who DOES hold the
+   approved text had nowhere to record it, so the knowledge died with the visit.
+   These notes live on THIS device only (localStorage, like the theme) and are
+   labelled USER-RECORDED, never VERIFIED: the app cannot verify a standard, it
+   can only remember what the user verified. A record shipped with a traceable
+   in-repository source keeps using its own status; this can only ever add a
+   user note, never upgrade the shipped status. */
+var STD_SOURCES_KEY = 'zlift_std_sources';
+function loadStdSources() {
+  try {
+    const raw = localStorage.getItem(STD_SOURCES_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) { return {}; }
+}
+function saveStdSources(map) {
+  try { localStorage.setItem(STD_SOURCES_KEY, JSON.stringify(map || {})); return true; }
+  catch (e) { return false; }
+}
+function stdSourceOf(recordId) {
+  if (!recordId) return null;
+  const note = loadStdSources()[recordId];
+  return note && typeof note === 'object' && note.edition && note.source ? note : null;
+}
+function stdStatusOf(record) {
+  if (record && stdSourceOf(record.id)) return 'USER-RECORDED';
+  return record ? record.verificationStatus : STANDARD_VERIFICATION.UNVERIFIED;
+}
+function stdStatusBadge(record) {
+  const status = stdStatusOf(record);
+  const cls = status === STANDARD_VERIFICATION.VERIFIED ? 'b-green' : status === 'USER-RECORDED' ? 'b-blue' : 'b-amber';
+  const icon = status === STANDARD_VERIFICATION.VERIFIED ? '✅' : status === 'USER-RECORDED' ? '📝' : '⚠️';
+  const label = status === 'USER-RECORDED' ? t('stdUserRecorded') : status;
+  return `<span class="badge ${cls}" style="font-size:11.5px" title="${esc(status)}">${icon} ${esc(label)}</span>`;
+}
+function saveStdSource(recordId, note) {
+  if (!recordId) return false;
+  const edition = String((note && note.edition) || '').trim();
+  const source = String((note && note.source) || '').trim();
+  if (!edition || !source) return false;
+  const map = loadStdSources();
+  map[recordId] = { edition: edition.slice(0, 120), source: source.slice(0, 160), page: String((note && note.page) || '').trim().slice(0, 80), recordedAt: Date.now() };
+  return saveStdSources(map);
+}
+function clearStdSource(recordId) {
+  const map = loadStdSources();
+  if (!map[recordId]) return false;
+  delete map[recordId];
+  return saveStdSources(map);
+}
+function openStdSourceForm(articleId) {
+  const set = stdCur();
+  const article = set.list.find(x => x.id === articleId);
+  const record = article ? standardRecord(article, set) : null;
+  if (!record) return;
+  const note = stdSourceOf(record.id) || { edition: '', source: '', page: '' };
+  openModal(`
+    <div class="modal-head"><h3>📝 ${t('stdSourceBtn')}</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="note-block" style="margin-bottom:10px">${esc(t('stdSourceHint'))}</div>
+      <div class="field"><label>${t('stdSourceEdition')}</label><input id="std_edition" value="${esc(note.edition)}" /></div>
+      <div class="field"><label>${t('stdSourceRef')}</label><input id="std_source" value="${esc(note.source)}" /></div>
+      <div class="field"><label>${t('stdSourcePage')}</label><input id="std_page" value="${esc(note.page || '')}" /></div>
+      <div id="std_src_err"></div>
+    </div>
+    <div class="modal-foot">
+      ${stdSourceOf(record.id) ? `<button class="btn btn-ghost" onclick="stdClearSource('${jsAttr(articleId)}')">🗑️ ${t('stdSourceClear')}</button>` : ''}
+      <button class="btn btn-ghost" onclick="closeModal()">${t('close')}</button>
+      <button class="btn btn-primary" onclick="stdSubmitSource('${jsAttr(articleId)}')">💾 ${t('save')}</button>
+    </div>`, { size: 'md' });
+}
+function stdSubmitSource(articleId) {
+  const note = {
+    edition: $('#std_edition') ? $('#std_edition').value : '',
+    source: $('#std_source') ? $('#std_source').value : '',
+    page: $('#std_page') ? $('#std_page').value : ''
+  };
+  if (!saveStdSource(stdCur().id + ':' + articleId, note)) { toast(t('stdSourceRequired'), 'err'); return; }
+  closeModal(); toast(t('stdSourceSaved'));
+  openStdArticle(articleId);
+}
+function stdClearSource(articleId) {
+  clearStdSource(stdCur().id + ':' + articleId);
+  closeModal(); toast(t('stdSourceCleared'));
+  openStdArticle(articleId);
+}
 function stdSearchText(s) {
   let str = s.title.fa + ' ' + (s.title.en || '') + ' ' + s.clause + ' ' + (s.note ? s.note.fa + ' ' + s.note.en : '');
   s.vals.forEach(v => { str += ' ' + v.fa + ' ' + (v.en || '') + ' ' + v.v + ' ' + (v.unit || ''); });
@@ -619,7 +707,6 @@ function drawStd() {
   }
   el.innerHTML = list.map(s => {
     const record = standardRecord(s, set);
-    const status = record ? record.verificationStatus : STANDARD_VERIFICATION.UNVERIFIED;
     return `
     <div class="card kb-card" onclick="openStdArticle('${s.id}')">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
@@ -630,7 +717,7 @@ function drawStd() {
         ${s.vals.slice(0, 2).map(v => `<div style="font-size:12.6px;color:var(--text-2)">${esc(v.fa)}: <b style="color:var(--text);direction:ltr;display:inline-block">${esc(v.v)}</b> ${esc(v.unit || '')}</div>`).join('')}
         ${s.vals.length > 2 ? `<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">+ ${faNum(s.vals.length - 2)} ${LANG === 'fa' ? 'مورد دیگر' : 'more'} …</div>` : ''}
       </div>
-      <div class="kb-tags"><span class="badge b-amber">⚠️ ${esc(status)}</span><span class="badge b-gray">${t('stdExpand')} ←</span></div>
+      <div class="kb-tags">${stdStatusBadge(record)}<span class="badge b-gray">${t('stdExpand')} ←</span></div>
     </div>`;
   }).join('');
 }
@@ -649,11 +736,20 @@ function openStdArticle(id) {
       </div>
       <div class="kv-cell" style="margin-bottom:12px;padding:8px 10px">
         <div class="k" style="margin:2px 0">${t('stdStandard')}: <b style="color:var(--text)">${esc(set.name[LANG] || set.name.fa)}</b> · ${t('stdEdition')}: <b style="color:var(--text)">${esc(set.edition ? (set.edition[LANG] || set.edition.fa) : '—')}</b></div>
-        <div class="k" style="margin:2px 0">${t('stdVerification')}:
-          <span class="badge ${verificationStatus === STANDARD_VERIFICATION.VERIFIED ? 'b-green' : 'b-amber'}" style="font-size:11.5px">${verificationStatus === STANDARD_VERIFICATION.VERIFIED ? '✅' : '⚠️'} ${esc(verificationStatus)}</span>
+        <div class="k" style="margin:2px 0">${t('stdVerification')}: ${stdStatusBadge(record)}
         </div>
         <div class="k" style="margin:6px 0 2px">SOURCE: <b style="color:var(--text)">${record && record.source ? esc(record.source) : (LANG === 'fa' ? 'در مخزن موجود نیست' : 'Not present in repository')}</b></div>
         ${record && record.sourceNote ? `<div class="k" style="margin:2px 0;color:var(--warn)">${esc(record.sourceNote[LANG] || record.sourceNote.fa)}</div>` : ''}
+        ${(() => {
+          const note = record ? stdSourceOf(record.id) : null;
+          if (!note) return '';
+          return `<div class="k" style="margin:8px 0 2px;padding:7px 9px;border-radius:9px;background:var(--bg-soft)">
+            📝 <b>${esc(t('stdSourceDeviceOnly'))}</b> · ${esc(note.edition)}
+            ${note.page ? ` · <span style="direction:ltr;display:inline-block">${esc(note.page)}</span>` : ''}
+            <div style="color:var(--text-2);margin-top:3px">${esc(note.source)}</div>
+            <div style="color:var(--text-3);margin-top:3px;font-size:11.5px">${esc(new Date(note.recordedAt || Date.now()).toLocaleDateString())}</div>
+          </div>`;
+        })()}
       </div>
       <div class="calc-result" style="margin-bottom:12px">
         ${s.vals.map(v => `<div class="r-row" style="flex-wrap:wrap;gap:4px 10px">
@@ -663,5 +759,8 @@ function openStdArticle(id) {
       </div>
       ${s.note ? `<div class="note-block">📌 ${esc(s.note[LANG] || s.note.fa)}</div>` : ''}
     </div>
-    <div class="modal-foot"><button class="btn btn-primary" onclick="closeModal()">${t('close')}</button></div>`, { size: 'lg' });
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="openStdSourceForm('${jsAttr(s.id)}')">${stdSourceOf(record && record.id) ? t('stdSourceEditBtn') : t('stdSourceBtn')}</button>
+      <button class="btn btn-primary" onclick="closeModal()">${t('close')}</button>
+    </div>`, { size: 'lg' });
 }

@@ -627,6 +627,57 @@ function dataLayerOnly() {
   await T('K1 every calculator either computes a finite number or throws for degenerate input',
     calcs.bad.length === 0 && calcs.count >= 26, JSON.stringify(calcs));
 
+  /* ==================================================================
+     L) standards provenance: nothing becomes "verified" by itself
+     ================================================================== */
+  console.log('\n== L) منبع استاندارد: هیچ بندی خودبه‌خود تأییدشده نمی‌شود ==');
+  const L = await bootApp();
+  await registerAs(L, 'تکنسین استاندارد', 'stdtech', '123456');
+  const prov = await L.ev(`(function () {
+    const shipped = STANDARD_RECORDS.map(r => ({ id: r.id, edition: r.edition, source: r.source, status: r.verificationStatus }));
+    const allUnverified = shipped.every(r => r.status === STANDARD_VERIFICATION.UNVERIFIED && !r.edition && !r.source);
+    const anyVerified = shipped.some(r => r.status === STANDARD_VERIFICATION.VERIFIED);
+    const article = STD_SETS[0].list[0];
+    const record = standardRecord(article, STD_SETS[0]);
+    const before = stdStatusOf(record);
+    const partial = saveStdSource(record.id, { edition: 'EN 81-20:2020', source: '' });      // incomplete -> refused
+    const saved = saveStdSource(record.id, { edition: 'EN 81-20:2020', source: 'خریداری‌شده — سند شمارهٔ ۱۲', page: '§5.2.1.4.1' });
+    const after = stdStatusOf(record);
+    const shippedStatusUntouched = record.verificationStatus;
+    const badge = stdStatusBadge(record);
+    const stored = stdSourceOf(record.id);
+    const cleared = clearStdSource(record.id);
+    const afterClear = stdStatusOf(record);
+    return { count: shipped.length, allUnverified, anyVerified, before, partial, saved, after,
+             shippedStatusUntouched, badge, storedEdition: stored && stored.edition, cleared, afterClear };
+  })()`);
+  await T('L1 every shipped record is UNVERIFIED with no edition/source', prov.allUnverified === true && prov.anyVerified === false, JSON.stringify({ count: prov.count, anyVerified: prov.anyVerified }));
+  await T('L2 a note needs both edition and source', prov.partial === false && prov.saved === true, JSON.stringify(prov));
+  await T('L3 a recorded note shows as USER-RECORDED, never VERIFIED',
+    prov.before === 'UNVERIFIED' && prov.after === 'USER-RECORDED' && !/VERIFIED(?!\s*‐)/.test(prov.badge.replace('UNVERIFIED', '')) && prov.badge.indexOf('USER-RECORDED') !== -1,
+    JSON.stringify({ before: prov.before, after: prov.after, badge: prov.badge }));
+  await T('L4 recording never rewrites the shipped verification status',
+    prov.shippedStatusUntouched === 'UNVERIFIED' && prov.storedEdition === 'EN 81-20:2020', JSON.stringify(prov));
+  await T('L5 removing the note returns the record to UNVERIFIED', prov.cleared === true && prov.afterClear === 'UNVERIFIED', JSON.stringify(prov));
+
+  const provUi = await L.ev(`(function () {
+    navigate('/standards');
+    const first = STD_SETS[0].list[0];
+    const record = standardRecord(first, STD_SETS[0]);
+    openStdArticle(first.id);
+    const modalBefore = (document.querySelector('#modalOverlay') || {}).innerHTML || '';
+    saveStdSource(record.id, { edition: 'EN 81-20:2020', source: 'سند آزمون', page: 'p.1' });
+    openStdArticle(first.id);
+    const modalAfter = (document.querySelector('#modalOverlay') || {}).innerHTML || '';
+    clearStdSource(record.id);
+    return { hasButton: /stdSourceBtn|stdSourceEditBtn/.test(modalBefore) || modalBefore.indexOf('📝') !== -1,
+             hintBefore: modalBefore.indexOf('فقط این دستگاه') !== -1 || modalBefore.indexOf('this device only') !== -1,
+             hintAfter: modalAfter.indexOf('فقط این دستگاه') !== -1 || modalAfter.indexOf('this device only') !== -1,
+             showsEdition: modalAfter.indexOf('EN 81-20:2020') !== -1 };
+  })()`);
+  await T('L6 the article sheet offers recording and shows the note with a device-only warning',
+    provUi.hasButton === true && provUi.hintAfter === true && provUi.showsEdition === true, JSON.stringify(provUi));
+
   console.log('\n\nRESULT: ' + pass + ' passed, ' + fail + ' failed');
   if (fail) { console.log('\nFAILURES:'); failures.forEach(f => console.log('  - ' + f)); }
   process.exit(fail ? 1 : 0);
