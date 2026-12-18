@@ -17,8 +17,8 @@ function renderDashboard() {
         <span class="kv">👤 ${faNum(latest.persons)} ${t('personsUnit')}</span>
       </div>
       <div class="hero-progress">
-        <div class="row"><span>${t(statMeta(latest.status).key)}</span><span>${faNum(latest.progress)}٪</span></div>
-        <div class="bar"><div class="fill" style="width:${latest.progress}%"></div></div>
+        <div class="row"><span>${t(statMeta(latest.status).key)}</span><span>${faNum(pct(latest.progress))}٪</span></div>
+        <div class="bar"><div class="fill" style="width:${pct(latest.progress)}%"></div></div>
       </div>
       <div class="hero-actions">
         <button class="btn" onclick="navigate('/projects/${latest.id}')">${t('viewDetails')}</button>

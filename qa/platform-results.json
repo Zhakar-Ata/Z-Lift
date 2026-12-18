@@ -14,7 +14,7 @@
       "area": "pbkdf2",
       "name": "ثبت‌نام جدید رمز را با PBKDF2 ذخیره می‌کند (v3 + شمارندهٔ تکرار)",
       "ok": true,
-      "evidence": "v3$250000$h98p… iters=250000"
+      "evidence": "v3$250000$M7AG… iters=250000"
     },
     {
       "id": "W2",
@@ -35,7 +35,7 @@
       "area": "pbkdf2",
       "name": "رکورد v3 دست‌کاری‌شده (هش خراب / تکرار نجومی) رد می‌شود و اپ قفل یا کرش نمی‌کند",
       "ok": true,
-      "evidence": "tampered rejected in 1ms (invalid_credentials)"
+      "evidence": "tampered rejected in 2ms (invalid_credentials)"
     },
     {
       "id": "W5",
@@ -49,7 +49,7 @@
       "area": "shaft-qr",
       "name": "لینک QR شفت، پارامتر elevator دارد و لینک ساختمان ساده می‌ماند",
       "ok": true,
-      "evidence": "http://localhost:4173/index.html#/projects/23891dccf746ee2e?elevator=c98ca43ac89933ec"
+      "evidence": "http://localhost:4173/index.html#/projects/1c1e2cfb74202b19?elevator=b6e9bdbd9615c6a9"
     },
     {
       "id": "Q2",
@@ -91,7 +91,7 @@
       "area": "merge",
       "name": "مرج فایل دستگاه الف: ساختمان و شفت دوم و سرویسش می‌آیند و دادهٔ خود دستگاه ب سر جایش می‌ماند",
       "ok": true,
-      "evidence": "added.projects=5, elevators=2, shaft service carried"
+      "evidence": "added.projects=1, elevators=2, shaft service carried"
     },
     {
       "id": "M2",

@@ -1484,23 +1484,72 @@ async function _apiLocalCore(path, opts = {}) {
 
   /* backup / restore */
   if (path === '/backup' && method === 'GET') {
-    /* the export must be self-contained: re-hydrate IDB photo payloads so the
-       JSON file works on any device (best-effort — unreadable payloads exported as-is) */
-    let exportPhotos = db.photos;
+    /* The export is scoped to the caller, exactly like every list read.
+       Why: on a shared workshop tablet two technicians have separate accounts;
+       the UI hides the other account's buildings and service history, but the
+       backup used to serialize every row in the device database — so exporting
+       was a way to obtain exactly what the UI refuses to show. Rows without
+       `_owner` follow the same rule as _recVisible, so a device that predates
+       the ownership feature loses nothing.
+
+       Filtering can orphan a link (a row of mine pointing at a building of
+       someone else's). Instead of pulling the other account's rows in, the file
+       is repaired against the SAME audit that restore uses: whatever the audit
+       rejects is detached with the app's own convention (stamp + blank, exactly
+       like repairProjectRefs on delete) in a shallow copy, so live rows are
+       never touched and photo payloads are never duplicated. A backup must
+       always restore; that invariant is what the whole flow is built on. */
+    const keep = list => (Array.isArray(list) ? list.filter(r => _recVisible(db, me, r)) : []);
+    const scoped = {
+      projects: keep(db.projects), archivedProjects: keep(db.archivedProjects),
+      services: keep(db.services), notes: keep(db.notes), checklists: keep(db.checklists),
+      parts: keep(db.parts), diagSessions: keep(db.diagSessions), calcSaves: keep(db.calcSaves),
+      issues: keep(db.issues), tools: keep(db.tools), photos: keep(db.photos),
+      invoices: keep(db.invoices), contracts: keep(db.contracts), reminders: keep(db.reminders),
+      measurements: keep(db.measurements), safetyLogs: keep(db.safetyLogs)
+    };
+    /* photo bytes live in a separate store; hydrate only the exported rows */
     try {
-      if (IDB_PHOTOS.available() && db.photos.some(p => p && p.inIdb && !p.data)) {
-        exportPhotos = await Promise.all(db.photos.map(async p => {
+      if (IDB_PHOTOS.available() && scoped.photos.some(p => p && p.inIdb && !p.data)) {
+        scoped.photos = await Promise.all(scoped.photos.map(async p => {
           if (!p || !p.inIdb || p.data) return p;
           try { const d = await IDB_PHOTOS.get(p.id); return Object.assign({}, p, { data: d || '' }); }
           catch (e) { return p; }
         }));
       }
-    } catch (e) { exportPhotos = db.photos; }
+    } catch (e) { /* keep inline metadata; the audit reports missing payloads */ }
+
+    /* --- detach whatever the restore audit would refuse (2 passes max) --- */
+    const detachForErrors = (errors) => {
+      const rowsOf = coll => (Array.isArray(scoped[coll]) ? scoped[coll] : []);
+      const replace = (coll, id, patch) => {
+        scoped[coll] = rowsOf(coll).map(row => (row && row.id === id) ? Object.assign({}, row, patch(row)) : row);
+      };
+      const blankProject = row => { const patch = { projectId: '', elevatorId: '' }; if (!row.projectInfo) patch.projectInfo = 'projectId:' + row.projectId; if (!row.elevatorInfo && row.elevatorId) patch.elevatorInfo = 'elevatorId:' + row.elevatorId; return patch; };
+      errors.forEach(err => {
+        const parts = String(err).split(':');
+        const coll = parts[0], kind = parts[1], id = parts[2];
+        if (!coll || !rowsOf(coll).length) return;
+        if (kind === 'project-relation') replace(coll, id, blankProject);
+        else if (kind === 'service-relation') replace(coll, id, () => ({ serviceId: '' }));
+        else if (kind === 'diagnostic-relation') replace(coll, id, () => ({ diagSessionId: '' }));
+        else if (kind === 'photo-relation') replace(coll, id, () => ({ photoId: '' }));
+        else if (kind === 'service-project-mismatch' || kind === 'service-context-mismatch') replace(coll, id, () => ({ serviceId: '' }));
+        else if (kind === 'diagnostic-context-mismatch') replace(coll, id, () => ({ diagSessionId: '' }));
+        else if (kind === 'photo-project-mismatch') replace(coll, id, () => ({ photoId: '' }));
+        else if (kind === 'part-relation') {
+          scoped.invoices = rowsOf('invoices').map(inv => {
+            if (!inv || inv.id !== id || !Array.isArray(inv.items)) return inv;
+            return Object.assign({}, inv, { items: inv.items.map(it => it && it.partId ? Object.assign({}, it, { partId: '' }) : it) });
+          });
+        }
+      });
+    };
     const safeSettings = {};
     const _mineSet = _userSettings(db, me, true);
     _USER_SETTING_FIELDS.forEach(k => { if (_mineSet[k] !== undefined) safeSettings[k] = _mineSet[k]; });
     if (db.settings && db.settings.invoiceSeq !== undefined) safeSettings.invoiceSeq = db.settings.invoiceSeq;
-    const backup = {
+    const build = () => enrichBackupMetadata({
       app: 'zlift',
       version: BACKUP_FORMAT_VERSION,
       formatVersion: BACKUP_FORMAT_VERSION,
@@ -1510,14 +1559,21 @@ async function _apiLocalCore(path, opts = {}) {
       exportedAt: Date.now(),
       language: (typeof LANG !== 'undefined' ? LANG : 'fa'),
       relationships: { projectElevatorModel: 'projectId+elevatorId', projectKey: 'projectId', elevatorKey: 'elevatorId', elevatorRestorePolicy: 'derive-from-explicit-child-pairs-or-exact-legacy-project', serviceHistoryPolicy: 'detach-and-stamp-on-project-delete' },
-      projects: db.projects,
-      archivedProjects: Array.isArray(db.archivedProjects) ? db.archivedProjects : [],
-      services: db.services, notes: db.notes,
-      checklists: db.checklists, parts: db.parts, settings: safeSettings,
-      diagSessions: db.diagSessions, calcSaves: db.calcSaves, issues: db.issues, tools: db.tools, photos: exportPhotos, invoices: db.invoices, contracts: db.contracts, reminders: db.reminders,
-      measurements: db.measurements || [], safetyLogs: db.safetyLogs || []
-    };
-    return { backup: (typeof enrichBackupMetadata === 'function') ? enrichBackupMetadata(backup) : backup };
+      projects: scoped.projects, archivedProjects: scoped.archivedProjects,
+      services: scoped.services, notes: scoped.notes, checklists: scoped.checklists, parts: scoped.parts,
+      settings: safeSettings, diagSessions: scoped.diagSessions, calcSaves: scoped.calcSaves,
+      issues: scoped.issues, tools: scoped.tools, photos: scoped.photos, invoices: scoped.invoices,
+      contracts: scoped.contracts, reminders: scoped.reminders, measurements: scoped.measurements,
+      safetyLogs: scoped.safetyLogs
+    });
+    let out = build();
+    for (let pass = 0; pass < 2; pass++) {
+      const audit = auditBackupData(out, { requireTimestamps: false });
+      if (audit.ok) break;
+      detachForErrors(audit.errors);
+      out = build();
+    }
+    return { backup: out };
   }
   if (path === '/backup' && method === 'PUT') {
     const bk = b.backup || b;
