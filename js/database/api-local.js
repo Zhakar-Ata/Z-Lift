@@ -1089,21 +1089,30 @@ async function _apiLocalCore(path, opts = {}) {
     if (method === 'DELETE') { db.notes = db.notes.filter(x => x.id !== n.id); await _lsSave(); return { ok: true }; }
   }
 
-  /* checklists — logical identity is project + elevator + template. */
+  /* checklists — logical identity is project + elevator + template.
+     A record holds the CURRENT run in `checked` and every closed run in
+     `history[]` (29.8.0). `startNewRun` is the only way to close a run: it
+     archives the answers first. Plain autosave (`checked` only) still upserts
+     the same identity exactly as before, so old callers and old backups are
+     unaffected — but no code path can drop a run without saying so. */
   if (path === '/checklists' && method === 'GET') return { checklists: _apiOwnedList(db, 'checklists', query) };
   if (path === '/checklists' && method === 'POST') {
     if (!b.templateId) throw _lsErr('bad_request');
     const context = _apiCreateContext(db, 'checklists', b);
     let c = findChecklistInstance(db.checklists, context.projectId, String(b.templateId), context.elevatorId);
+    let archived = null;
     if (!c) {
-      c = _apiApplyContext({ id: _lsUid(), templateId: String(b.templateId), checked: {}, createdAt: Date.now(), updatedAt: Date.now() }, context);
+      c = _apiApplyContext({ id: _lsUid(), templateId: String(b.templateId), checked: {}, runNumber: 1, runStartedAt: Date.now(), history: [], createdAt: Date.now(), updatedAt: Date.now() }, context);
       db.checklists.push(c);
     } else {
       _apiApplyContext(c, context); // stamps a deterministic pre-2B.2 1:1 row
     }
+    if (b.startNewRun === true) {
+      archived = checklistStartNewRun(c, { reason: b.reason || 'new-run', by: (state.user && state.user.name) || '' });
+    }
     if (b.checked && typeof b.checked === 'object') c.checked = b.checked;
     c.updatedAt = Date.now(); await _lsSave();
-    return { checklist: c };
+    return { checklist: c, archived: archived };
   }
   if (parts[0] === 'checklists' && parts[1]) {
     const c = db.checklists.find(x => x.id === parts[1]);
@@ -1669,7 +1678,7 @@ async function _apiLocalCore(path, opts = {}) {
     if (!valid.ok) throw _lsErr('bad_backup:' + valid.why);
     const MERGE_COLLS = ['projects', 'archivedProjects', 'services', 'notes', 'checklists', 'parts', 'diagSessions', 'calcSaves', 'issues', 'tools', 'photos', 'invoices', 'contracts', 'reminders', 'measurements', 'safetyLogs'];
     const ELEV_OWNED = ['services', 'measurements', 'diagSessions', 'checklists', 'issues', 'safetyLogs'];
-    const report = { added: {}, updated: {}, skipped: {}, conflicts: [], orphaned: [], renumbered: [] };
+    const report = { added: {}, updated: {}, skipped: {}, conflicts: [], orphaned: [], renumbered: [], historyMerged: [] };
     const candidate = JSON.parse(JSON.stringify(db));
     const rowTs = r => +((r && (r.updatedAt || r.createdAt || r.date || r.ts)) || 0);
     const stableOf = r => {
@@ -1711,12 +1720,34 @@ async function _apiLocalCore(path, opts = {}) {
           return;
         }
         const ti = rowTs(row), tc = rowTs(cur);
+        if (ti === tc && stableOf(cur) !== stableOf(row)) {
+          report.conflicts.push({ collection: coll, id: row.id, why: 'same-timestamp' });
+          report.skipped[coll]++;
+          return;
+        }
+        /* Checklists are the one collection whose OLD versions are still worth
+           something: the other phone may hold runs this one never saw (two
+           technicians, one lift, same month). Last-write-wins on the whole row
+           would delete those, so the run history is unioned by run number while
+           the newer row still owns the live answers. */
+        if (coll === 'checklists') {
+          const newer = ti > tc ? row : cur;
+          const older = newer === row ? cur : row;
+          const union = mergeChecklistHistory(newer, older);
+          const grew = union.length > checklistHistoryOf(newer).length;
+          if (grew) {
+            const combined = Object.assign({}, newer, { history: union });
+            combined.runNumber = Math.max(checklistRunNumber(newer), checklistRunNumber(older), union.reduce((m, e) => Math.max(m, +e.runNumber || 0), 0));
+            candidate[coll][candidate[coll].indexOf(cur)] = combined; idx.set(row.id, combined);
+            touched.add(coll + ':' + row.id);
+            report.updated[coll]++;
+            report.historyMerged.push({ id: row.id, runs: union.length, templateId: combined.templateId || '' });
+            return;
+          }
+        }
         if (ti > tc) {
           candidate[coll][candidate[coll].indexOf(cur)] = row; idx.set(row.id, row);
           touched.add(coll + ':' + row.id); report.updated[coll]++;
-        } else if (ti === tc && stableOf(cur) !== stableOf(row)) {
-          report.conflicts.push({ collection: coll, id: row.id, why: 'same-timestamp' });
-          report.skipped[coll]++;
         } else report.skipped[coll]++;
       });
     });

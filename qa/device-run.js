@@ -426,6 +426,61 @@ async function waitForDownload(since, timeout = 60000) {
       return leaked ? BAD('the standards note leaked into the backup') : OK('note absent from the export');
     });
 
+    /* ---------- 11.9 isolation gate: blocked, then unlocked, in a real browser ---------- */
+    console.log('\n== 11.9) دروازهٔ ایزوله (LOTO) روی مرورگر واقعی ==');
+    await T('11.9 isolation gate blocks recording until confirmed, then lets it through', async () => {
+      const pid = await P.ev(async () => {
+        const p = await api('/projects', { method: 'POST', body: { name: 'ساختمان LOTO', elevatorType: 'traction', floors: 5 } });
+        await loadAll(true);
+        navigate('/checklists/traction-maint?project=' + p.project.id);
+        await new Promise(r => setTimeout(r, 800));
+        return p.project.id;
+      });
+      await P.page.waitForSelector('#loto_c1', { visible: true, timeout: 15000 });
+      const before = await P.ev(() => {
+        const ctx = window._chCtx || {};
+        const inst = ctx.getInst && ctx.getInst();
+        return { blocked: !!ctx.lotoBlocked, items: document.querySelectorAll('.check-item[data-item]').length, checked: inst ? Object.keys(inst.checked || {}).length : 0, passMarks: document.querySelectorAll('.check-item.ci-pass').length };
+      });
+      /* a real tap on an item while gated must change nothing */
+      const item = await P.page.$('.check-item[data-item]');
+      await item.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await item.tap();
+      await sleep(300);
+      const afterBlockedTap = await P.ev(() => {
+        const ctx = window._chCtx || {};
+        const inst = ctx.getInst && ctx.getInst();
+        return { checked: inst ? Object.keys(inst.checked || {}).length : 0, passMarks: document.querySelectorAll('.check-item.ci-pass').length };
+      });
+      await P.shot('07-loto-gate');
+      /* confirm with real taps */
+      for (const id of ['#loto_c1', '#loto_c2', '#loto_c3', '#loto_c4']) { await P.tap(id); await sleep(80); }
+      await P.type('#loto_point', 'کلید اصلی موتورخانه — تابلو A');
+      await P.page.click('button[onclick*="chLotoConfirm"]');
+      await sleep(900);
+      const afterConfirm = await P.ev(() => {
+        const ctx = window._chCtx || {};
+        const logs = (state.safetyLogs || []).filter(l => l.kind === 'loto');
+        return { blocked: !!ctx.lotoBlocked, gate: !!document.querySelector('#loto_c1'), logs: logs.length, point: logs[0] && logs[0].isolationPoint, runs: logs[0] && logs[0].runNumber };
+      });
+      const item2 = await P.page.$('.check-item[data-item]');
+      await item2.tap();
+      await sleep(400);
+      const afterUnlockedTap = await P.ev(() => {
+        const ctx = window._chCtx || {};
+        const inst = ctx.getInst && ctx.getInst();
+        return inst ? Object.values(inst.checked || {}).length : -1;
+      });
+      await P.shot('08-loto-recorded');
+      const ok = before.blocked === true && before.items > 0 && before.passMarks === 0
+        && afterBlockedTap.checked === 0 && afterBlockedTap.passMarks === 0
+        && afterConfirm.blocked === false && afterConfirm.gate === false && afterConfirm.logs === 1
+        && !!afterConfirm.point && afterUnlockedTap >= 1;
+      return ok
+        ? OK(`items=${before.items}, blocked tap wrote nothing, isolation recorded (run ${afterConfirm.runs}), tap after = ${JSON.stringify(afterUnlockedTap)}`)
+        : BAD(JSON.stringify({ before, afterBlockedTap, afterConfirm, afterUnlockedTap, pid }));
+    });
+
     /* ---------- 11.8 account boundary, on the same phone ---------- */
     console.log('\n== 11.8) مرز حساب ==');
     await T('11.8 a second account cannot see the first account\'s buildings', async () => {

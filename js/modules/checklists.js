@@ -142,6 +142,19 @@ function renderChecklistDetail(idWithQuery) {
     const inst = getInst();
     const checked = inst ? inst.checked : viewChecked;
     const cn = counts(checked);
+    /* Isolation gate (29.8.0). A checklist is where a technician *records*
+       work on a lift; the dangerous part is that the record looks identical
+       whether or not the equipment was dead. So for every template whose
+       `hazard.isolation` is set, the answers cannot be changed until this run
+       carries a lock-out/tag-out confirmation: energy isolated, locked, tagged,
+       zero energy verified, and the isolation point written down. The
+       confirmation is stored in `safetyLogs` and keyed to the run, so a new run
+       needs its own — last month's isolation never unlocks this month's work. */
+    const hz = checklistHazard(tp);
+    const runNo = inst ? checklistRunNumber(inst) : 1;
+    const elevKey = String(inst ? (inst.elevatorId || '') : (selectedElevator || selectedProject || ''));
+    const loto = (hz.isolation && selectedProject) ? (lotoLogsFor(state.safetyLogs, tid, selectedProject, elevKey, runNo)[0] || null) : null;
+    const lotoBlocked = !!(hz.isolation && selectedProject && !loto);
     const failedItems = [];
     tp.groups.forEach(g => g.items.forEach(it => { if (stateOf(checked[it.id]) === 'fail') failedItems.push(it); }));
 
@@ -150,9 +163,15 @@ function renderChecklistDetail(idWithQuery) {
       <div class="detail-head">
         <div class="grow">
           <h2 style="font-size:19px">${tp.kind === 'install' ? '🏗️' : '🔧'} ${esc(tp.title[LANG] || tp.title.fa)}</h2>
-          <div class="sub">${typeBadge(tp.type)} ${inst ? `<span class="badge b-gray">${t('chLastUpdate')}: ${fmtDateTime(inst.updatedAt)}</span>` : ''}</div>
+          <div class="sub">${typeBadge(tp.type)}
+            ${inst ? `<span class="badge b-blue">${t('chRun')} ${faNum(checklistRunNumber(inst))}</span>` : ''}
+            ${inst ? `<span class="badge b-gray">${t('chLastUpdate')}: ${fmtDateTime(inst.updatedAt)}</span>` : ''}
+          </div>
         </div>
-        ${inst ? `<div class="actions"><button class="btn btn-ghost btn-sm" onclick="chResetRun()">🔄 ${t('chReset')}</button></div>` : ''}
+        ${inst ? `<div class="actions">
+          ${checklistHistoryOf(inst).length ? `<button class="btn btn-ghost btn-sm" onclick="chShowHistory()">🕘 ${t('chHistory')} (${faNum(checklistHistoryOf(inst).length)})</button>` : ''}
+          <button class="btn btn-ghost btn-sm" onclick="chResetRun()">🔄 ${t('chReset')}</button>
+        </div>` : ''}
       </div>
       <div class="card" style="margin-bottom:16px">
         <div class="field" style="margin-bottom:0">
@@ -167,6 +186,32 @@ function renderChecklistDetail(idWithQuery) {
           <select id="chElevator">${elevatorOptsHTML(selectedProject, selectedElevator)}</select>
         </div>` : ''}
       </div>
+      ${hz.isolation && selectedProject ? (loto ? `
+        <div class="card" style="border-inline-start:4px solid var(--ok);margin-bottom:14px;padding:12px 14px">
+          <div style="font-size:13px;font-weight:700;color:var(--text)">🔒 ${t('chLotoDone')}</div>
+          <div style="font-size:12.3px;color:var(--text-2);margin-top:5px">
+            ${esc(fmtDateTime(loto.ts))} · ${esc(loto.technician || '—')} ·
+            ${LANG === 'fa' ? 'نقطهٔ ایزوله' : 'Isolation point'}: <b>${esc(loto.isolationPoint || '—')}</b>
+          </div>
+        </div>` : `
+        <div class="card" style="border:2px solid var(--danger);margin-bottom:14px">
+          <div class="card-title" style="color:var(--danger);margin-bottom:8px">🔒 ${t('chLotoTitle')}</div>
+          <div class="note-block" style="background:var(--danger-soft);border-color:var(--danger);margin-bottom:12px;font-size:12.8px">
+            ${t('chLotoIntro')}
+            <div style="margin-top:6px">${(hz.energy || []).map(e => '⚠️ ' + esc((CHECKLIST_ENERGY_LABELS[e] || {})[LANG] || (CHECKLIST_ENERGY_LABELS[e] || {}).fa || e)).join('<br>')}</div>
+          </div>
+          ${[
+            ['loto_c1', 'chLotoStep1'], ['loto_c2', 'chLotoStep2'], ['loto_c3', 'chLotoStep3'], ['loto_c4', 'chLotoStep4']
+          ].map(([id, key]) => `<label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;cursor:pointer;margin-bottom:9px">
+            <input type="checkbox" id="${id}" style="width:19px;height:19px;margin-top:2px" /><span>${t(key)}</span>
+          </label>`).join('')}
+          <div class="field" style="margin:10px 0 12px"><label>${t('chLotoPoint')}</label>
+            <input id="loto_point" placeholder="${LANG === 'fa' ? 'مثلاً: کلید اصلی موتورخانه، تابلو A' : 'e.g. machine-room main switch, panel A'}" />
+          </div>
+          <button class="btn btn-danger btn-sm" onclick="chLotoConfirm('${tid}')">🔒 ${t('chLotoRecord')}</button>
+          <p class="calc-note" style="margin-top:8px">${t('chLotoLegal')}</p>
+        </div>`)
+        : ''}
       <div class="check-progress-wrap">
         <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:7px;flex-wrap:wrap;gap:4px">
           <span>${t('chProgress')}</span>
@@ -196,7 +241,7 @@ function renderChecklistDetail(idWithQuery) {
         <p class="calc-note">📖 ${t('standardRef')}</p>
       </div>`;
 
-    window._chCtx = { tid, selectedProject, selectedElevator, tp, getInst, viewChecked };
+    window._chCtx = { tid, selectedProject, selectedElevator, tp, getInst, viewChecked, loto, lotoBlocked, runNo, elevKey };
     $('#chProject').onchange = e => {
       selectedProject = e.target.value;
       selectedElevator = '';
@@ -221,6 +266,7 @@ function renderChecklistDetail(idWithQuery) {
 
     async function cycle(el) {
       const itemId = el.dataset.item;
+      if (lotoBlocked) { toast(t('chLotoRequired'), 'err'); return; }
       let store;
       if (selectedProject) {
         let inst2 = getInst();
@@ -280,6 +326,40 @@ function renderChecklistDetail(idWithQuery) {
   draw();
 }
 
+/* Record the isolation confirmation for THIS run. Every box is mandatory and
+   the isolation point must be written down: an unticked box is a hazard that
+   has not been dealt with, and a bare "yes" with no location cannot be checked
+   by anyone afterwards. */
+async function chLotoConfirm(tid) {
+  const ctx = window._chCtx;
+  if (!ctx || ctx.tid !== tid) return;
+  const ids = ['loto_c1', 'loto_c2', 'loto_c3', 'loto_c4'];
+  const boxes = ids.map(i => document.getElementById(i));
+  if (boxes.some(b => !b || !b.checked)) { toast(t('chLotoSteps'), 'err'); return; }
+  const point = String((document.getElementById('loto_point') || {}).value || '').trim();
+  if (!point) { toast(t('chLotoNeedPoint'), 'err'); return; }
+  const inst = ctx.getInst();
+  const elevKey = String(inst ? (inst.elevatorId || '') : (ctx.selectedElevator || ctx.selectedProject || ''));
+  const runNo = inst ? checklistRunNumber(inst) : 1;
+  const entry = {
+    id: _lsUid(), kind: 'loto', checklistId: tid,
+    projectId: ctx.selectedProject, elevatorId: elevKey, runNumber: runNo,
+    runKey: checklistRunKey(tid, ctx.selectedProject, elevKey, runNo),
+    isolationPoint: point.slice(0, 160),
+    energy: checklistHazard(ctx.tp).energy,
+    steps: { informed: true, isolated: true, lockedTagged: true, zeroEnergyVerified: true },
+    technician: (state.user && state.user.name) || '',
+    appVersion: APP_VERSION, ts: Date.now()
+  };
+  try {
+    const saved = await api('/safetyLogs', { method: 'POST', body: entry });
+    if (!Array.isArray(state.safetyLogs)) state.safetyLogs = [];
+    state.safetyLogs.unshift(saved && saved.item ? saved.item : entry);
+    toast(t('chLotoSaved'));
+    navigate('/checklists/' + tid + (ctx.selectedProject ? '?project=' + ctx.selectedProject + (ctx.selectedElevator ? '&elevator=' + ctx.selectedElevator : '') : ''));
+  } catch (e) { toast(errMsg(e), 'err'); }
+}
+
 async function chFailedToIssue(tid) {
   const ctx = window._chCtx;
   if (!ctx || ctx.tid !== tid || !ctx.selectedProject) return;
@@ -302,22 +382,72 @@ async function chFailedToIssue(tid) {
   } catch (e) { reportError(e, 'chFailedToIssue'); }
 }
 
-/* start a fresh run of the same template for the same elevator
-   (until now last month's answers were silently overwritten in place) */
+/* Start a fresh run of the same template for the same elevator.
+   The previous run is ARCHIVED on the same record (`history[]`) and stays
+   viewable — it used to be overwritten in place, which quietly destroyed the
+   answers a customer or an auditor would ask for next month. */
 function chResetRun() {
   const ctx = window._chCtx;
   if (!ctx) return;
   const inst = ctx.getInst();
   if (!inst) return;
+  const answered = checklistAnswered(inst.checked);
   confirmDialog(t('chReset'),
-    LANG === 'fa' ? 'همهٔ پاسخ‌های فعلی این چک‌لیست پاک شود تا دورهٔ جدید شروع شود؟' : 'Clear all current answers of this checklist to start a new run?',
+    answered
+      ? (LANG === 'fa'
+        ? 'پاسخ‌های این دوره (' + faNum(answered) + ' مورد) در تاریخچه ذخیره می‌شود و دورهٔ تازه خالی شروع می‌شود. ادامه؟'
+        : 'This run\'s ' + faNum(answered) + ' answers will be archived in the history and a fresh run will start empty. Continue?')
+      : (LANG === 'fa' ? 'این دوره هنوز پاسخی ندارد؛ فقط شمارهٔ دوره به‌روز می‌شود.' : 'This run has no answers yet; only the run number is refreshed.'),
     async () => {
       try {
-        const d = await api('/checklists', { method: 'POST', body: { projectId: ctx.selectedProject, elevatorId: String(inst.elevatorId || ''), templateId: ctx.tid, checked: {} } });
+        const d = await api('/checklists', { method: 'POST', body: {
+          projectId: ctx.selectedProject, elevatorId: String(inst.elevatorId || ''),
+          templateId: ctx.tid, startNewRun: true
+        } });
         if (d && d.checklist) Object.assign(inst, d.checklist);
-        inst.checked = {};
-        closeModal(); toast(t('saved'));
+        closeModal();
+        toast(d && d.archived ? t('chRunArchived') : t('saved'));
         navigate('/checklists/' + ctx.tid + (ctx.selectedProject ? '?project=' + ctx.selectedProject + (ctx.selectedElevator ? '&elevator=' + ctx.selectedElevator : '') : ''));
       } catch (e) { toast(errMsg(e), 'err'); }
     });
+}
+
+/* Read-only view of every closed run on this checklist. Deliberately not
+   editable: a closed run is a record of what was found that day. */
+function chShowHistory() {
+  const ctx = window._chCtx;
+  if (!ctx) return;
+  const inst = ctx.getInst();
+  if (!inst) return;
+  const hist = checklistHistoryOf(inst).slice().sort((a, b) => (+b.runNumber) - (+a.runNumber));
+  const itemText = id => {
+    for (const g of ctx.tp.groups) {
+      const hit = g.items.find(it => it.id === id);
+      if (hit) return hit[LANG] || hit.fa;
+    }
+    return id;
+  };
+  openModal(`
+    <div class="modal-head"><h3>🕘 ${t('chHistory')} — ${esc(ctx.tp.title[LANG] || ctx.tp.title.fa)}</h3><button class="icon-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      ${hist.length ? hist.map(run => {
+        const sum = run.summary || checklistRunSummary(run.checked);
+        const fails = Object.keys(run.checked || {}).filter(k => run.checked[k] === 'fail');
+        return `<div class="card" style="margin-bottom:10px;padding:12px 14px;background:var(--bg-soft)">
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:800;font-size:13.5px">
+            <span>${t('chRun')} ${faNum(run.runNumber || '?')}</span>
+            <span style="font-size:11.5px;color:var(--text-3);font-weight:600">${esc(fmtDateTime(run.closedAt))}</span>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-2);margin-top:5px">
+            ✅ ${faNum(sum.pass || 0)} · ❗ ${faNum(sum.fail || 0)} · ➖ ${faNum(sum.na || 0)}
+            ${run.closedBy ? ` · 👤 ${esc(run.closedBy)}` : ''}
+          </div>
+          ${fails.length ? `<div style="margin-top:7px;font-size:12.3px;color:var(--danger)">
+            <b>${t('chFailed')}:</b> ${fails.slice(0, 6).map(f => esc(itemText(f))).join(' · ')}${fails.length > 6 ? ' …' : ''}
+          </div>` : ''}
+        </div>`;
+      }).join('') : `<div class="empty"><div class="e-icon">🕘</div><strong>${t('chNoHistory')}</strong></div>`}
+      <p class="calc-note">${t('chHistoryNote')}</p>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" onclick="closeModal()">${t('close')}</button></div>`, { size: 'md' });
 }

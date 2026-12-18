@@ -52,6 +52,32 @@ user 1 ── n session
 - `writeAggregate()` نباید هیچ رکوردی را «فیلتر» کند؛ هر ناسازگاری باید در
   `verifyAggregate()` بلند شود، نه بی‌صدا پاک شود.
 
+## ۳.۵) ران‌های چک‌لیست و لاگ ایزوله (۲۹.۸.۰)
+
+یک رکورد `checklists` همیشه **یک جفت (قالب، ساختمان، شفت)** است و همهٔ ران‌های آن جفت را
+در خود نگه می‌دارد؛ هیچ‌وقت دوباره‌نویسی نمی‌شود:
+
+```js
+{ id, templateId, projectId, elevatorId, checked: {...}, answers: {...},
+  runNumber, runStartedAt,          // ران جاری
+  history: [ { runNumber, startedAt, closedAt, closedReason, closedBy, answered,
+               summary: { pass, fail, na, done }, checked: {...} } ] }
+```
+
+- «ران تازه» (`POST /checklists {startNewRun:true}`) اول ران جاری را در `history` بایگانی
+  می‌کند و بعد `checked`/`answers` را خالی می‌کند؛ پاسخ `{checklist, archived}` است.
+  ران **خالی** بایگانی نمی‌شود و شمارهٔ ران را مصرف نمی‌کند.
+- رکورد قبل از ۲۹.۸.۰ به‌صورت `runNumber:1` و `history:[]` خوانده می‌شود؛ مهاجرت لازم نیست.
+- ادغام دو دستگاه، `history` را بر اساس `runNumber` جمع می‌کند (نسخهٔ کامل‌تر برنده، مرتب
+  صعودی) و تعداد را در `report.historyMerged` برمی‌گرداند.
+- کلید ران `checklistRunKey(templateId, projectId, elevatorId, runNumber)` است
+  (اجزای `encodeURIComponent` با `|`)، پس تأیید ایزولهٔ هر ران به ران خودش بسته است.
+- لاگ ایزوله در `safetyLogs` با `kind:'loto'` ذخیره می‌شود:
+  `{ kind:'loto', checklistId, projectId, elevatorId, runNumber, runKey, isolationPoint,
+     energy:[...], steps:{informed,isolated,lockedTagged,zeroEnergyVerified}, technician,
+     appVersion, ts }`. این رکورد فقط «ثبت شدن» را نشان می‌دهد و هیچ ادعای انطباق با
+  EN 81-20/50 یا ISIRI 6303-20 نیست.
+
 ## ۴) بکاپ (فرمت `v8`)
 
 - یک JSON خودکفا: کالکشن‌ها + `settings` + متادیتا + `integrity.checksum`.

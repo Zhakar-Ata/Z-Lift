@@ -175,6 +175,14 @@ async function T(name, cond, info) {
 
     await ev(`sessionStorage.setItem('zlift_safety_ack_en81-safety-audit','1'); navigate('/checklists/en81-safety-audit?project=${pidT}')`); await waitLoaded();
     await T('audit checklist detail renders 32 items', () => ev(`document.querySelectorAll('#content .check-item[data-item]').length === 32`));
+    /* 29.8.0: no answer can be recorded before the isolation for THIS run is
+       recorded — the same gate a technician meets on the phone. */
+    await T('answers are gated until isolation is recorded', () => ev(`!!(window._chCtx && window._chCtx.lotoBlocked) && !!document.querySelector('#loto_c1')`));
+    await ev(`(function(){ ['loto_c1','loto_c2','loto_c3','loto_c4'].forEach(i => { document.getElementById(i).checked = true; }); document.getElementById('loto_point').value = 'کلید اصلی موتورخانه (QA)'; })()`);
+    await ev(`chLotoConfirm('en81-safety-audit')`);
+    await wait(600);
+    await T('isolation confirmation unlocks the checklist for this run', () => ev(`!!(window._chCtx && window._chCtx.lotoBlocked === false) && !document.querySelector('#loto_c1')`));
+    await T('the isolation is logged with its point', () => ev(`(state.safetyLogs || []).some(l => l.kind === 'loto' && l.projectId === ${JSON.stringify(pidT)} && l.isolationPoint && l.steps && l.steps.zeroEnergyVerified === true)`));
     await ev(`document.querySelector('#content .check-item[data-item="e1"]').onclick();`);
     await T('item state cycles to pass', () => ev(`document.querySelector('#content .check-item[data-item="e1"]').className.includes('ci-pass')`));
     await ev(`document.querySelector('#content .check-item[data-item="e1"]').onclick();`);
@@ -185,6 +193,9 @@ async function T(name, cond, info) {
 
     await ev(`navigate('/checklists/en81-safety-audit?project=${pidH}')`); await waitLoaded();
     await T('audit detail opens for hydraulic project', () => ev(`document.querySelectorAll('#content .check-item[data-item]').length === 32`));
+    await ev(`(function(){ ['loto_c1','loto_c2','loto_c3','loto_c4'].forEach(i => { const el = document.getElementById(i); if (el) el.checked = true; }); const pt = document.getElementById('loto_point'); if (pt) pt.value = 'کلید اصلی (QA هیدرولیک)'; })()`);
+    await ev(`chLotoConfirm('en81-safety-audit')`);
+    await wait(600);
     await ev(`document.querySelector('#content .check-item[data-item="e27"]').onclick();`);
     await T('hydraulic item toggles on hydraulic project', () => ev(`document.querySelector('#content .check-item[data-item="e27"]').className.includes('ci-pass')`));
 
