@@ -1,3 +1,5 @@
 node_modules
 qa/android-shots/
 qa/android-downloads/
+qa/device-shots/
+qa/device-downloads/

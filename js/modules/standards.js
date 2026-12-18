@@ -657,13 +657,19 @@ function stdSubmitSource(articleId) {
     page: $('#std_page') ? $('#std_page').value : ''
   };
   if (!saveStdSource(stdCur().id + ':' + articleId, note)) { toast(t('stdSourceRequired'), 'err'); return; }
-  closeModal(); toast(t('stdSourceSaved'));
+  /* Replace the sheet IN PLACE. Closing first and opening again looks right in
+     jsdom, but in a real browser closeModal() queues a history.back() whose
+     popstate arrives after the new modal and closes it — the same race that bit
+     the merge report in 29.6.1. Found by qa/device-run.js (row 11.3). */
   openStdArticle(articleId);
+  if (state.route === '/standards') drawStd();      // the list badge behind must agree
+  toast(t('stdSourceSaved'));
 }
 function stdClearSource(articleId) {
   clearStdSource(stdCur().id + ':' + articleId);
-  closeModal(); toast(t('stdSourceCleared'));
   openStdArticle(articleId);
+  if (state.route === '/standards') drawStd();
+  toast(t('stdSourceCleared'));
 }
 function stdSearchText(s) {
   let str = s.title.fa + ' ' + (s.title.en || '') + ' ' + s.clause + ' ' + (s.note ? s.note.fa + ' ' + s.note.en : '');

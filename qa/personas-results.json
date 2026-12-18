@@ -203,7 +203,7 @@
       "area": "bulk",
       "name": "با ۱۵۰ پروژه و ۶۰۰ سرویس، لیست‌ها رندر و جستجو درست کار می‌کند",
       "ok": true,
-      "evidence": "projects render 410ms (153 nodes), services 583ms, seed 11777ms"
+      "evidence": "projects render 426ms (153 nodes), services 571ms, seed 13385ms"
     },
     {
       "id": "B2",
