@@ -1833,6 +1833,37 @@ async function _apiLocal(path, opts = {}) {
       if (part && !_recVisible(db, me, part)) throw _lsErr('not_found', 404);
     }
   }
+  /* Write-side context guard (audit B3). Reads already refuse to show another
+     account's building, but a POST/PUT body was free to attach a record to any
+     projectId: the row then belonged to the caller while pointing at a building
+     it could not see. That produced dead context rows and, before 29.7.4, an
+     export that had to be repaired on the way out. The rule now matches the read
+     rule: a context you cannot see is a context you cannot write into. */
+  if ((method === 'POST' || method === 'PUT') && opts.body && typeof opts.body === 'object' && !Array.isArray(opts.body)) {
+    const pid = typeof opts.body.projectId === 'string' ? opts.body.projectId.trim() : '';
+    const eid = typeof opts.body.elevatorId === 'string' ? opts.body.elevatorId.trim() : '';
+    if (pid || eid) {
+      await STRUCTURED_DB.ready();
+      const db = _lsLoad(); const me = _apiMe(db);
+      if (me) {
+        if (pid) {
+          /* Only a building that EXISTS and belongs to another account is
+             refused here. An id that does not exist at all keeps its old
+             behaviour: the handler accepts the write and simply never stores
+             the dangling reference (the seam pinned by the P2B0 tests). */
+          const project = (db.projects || []).find(r => r && r.id === pid);
+          if (project && !_recVisible(db, me, project)) throw _lsErr('not_found', 404);
+        }
+        if (eid) {
+          const elevator = (db.elevators || []).find(r => r && r.id === eid);
+          if (elevator && elevator.projectId) {
+            const owner = (db.projects || []).find(r => r && r.id === elevator.projectId);
+            if (!owner || !_recVisible(db, me, owner)) throw _lsErr('not_found', 404);
+          }
+        }
+      }
+    }
+  }
 
   const result = await _apiLocalCore(path, opts);
   if (!result || typeof result !== 'object') return result;

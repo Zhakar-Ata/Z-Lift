@@ -214,6 +214,7 @@ CALCULATORS.push(
       { id: 'rop', label: { fa: 'سیستم (1 / 2)', en: 'System' }, value: 1 }
     ],
     compute(v) {
+      if (!(v.p > 0) || !(v.m > 0)) throw new Error('invalid-input');
       const F = v.m * 9.81 * (v.rop == 2 ? 2 : 1);
       const A = F / (v.p * 100000);
       const d = Math.sqrt(4 * A / Math.PI) * 1000;
@@ -238,9 +239,14 @@ CALCULATORS.push(
       { id: 'dwell', label: { fa: 'زمان توقف باز', en: 'Dwell time' }, value: 4, step: 0.5, unit: 's' }
     ],
     compute(v) {
+      /* every result is a ratio of an entered time: a zero or missing time is
+         not a fast door, it is missing data — refuse it instead of printing
+         Infinity cycles/hour */
+      if (!(v.s > 0) || !(v.topen > 0) || !(v.tclose > 0) || !((v.dwell || 0) >= 0)) throw new Error('invalid-input');
       const vOpen = v.s / 1000 / (v.topen || 1);
       const vClose = v.s / 1000 / (v.tclose || 1);
-      const cyc = v.topen + v.tclose + v.dwell;
+      const cyc = v.topen + v.tclose + (v.dwell || 0);
+      if (!(cyc > 0)) throw new Error('invalid-input');
       return [
         { label: { fa: 'سرعت متوسط باز شدن', en: 'Avg open speed' }, val: vOpen.toFixed(2) + ' m/s' },
         { label: { fa: 'سرعت متوسط بسته شدن', en: 'Avg close speed' }, val: vClose.toFixed(2) + ' m/s' },
