@@ -455,6 +455,102 @@ function dataLayerOnly() {
   await T('F8 static assets fall back to the cached copy on a stalled network',
     /withTimeout\(fetch\(req\)[\s\S]{0,120}caches\.match\(req\)/.test(sw), '');
 
+  /* ==================================================================
+     H) hostile record fields cannot inject markup
+     ================================================================== */
+  console.log('\n== H) فیلدهای دستکاری‌شده نمی‌توانند HTML/کد تزریق کنند ==');
+  const H = await bootApp();
+  await registerAs(H, 'تکنسین تزریق', 'inj', '123456');
+  const HOSTILE = '" ><img src=x data-xss=1>';
+  const injected = await H.ev(`(async function () {
+    const P = ${JSON.stringify(HOSTILE)};
+    const now = Date.now();
+    const bk = JSON.parse(JSON.stringify((await api('/backup', { method: 'GET' })).backup));
+    const fill = v => (typeof v === 'string' ? v.split('__P__').join(P) : v);
+    const row = o => { const r = {}; Object.keys(o).forEach(k => { r[k] = fill(o[k]); }); return r; };
+    bk.projects = [row({ id: 'pjx', name: '__P__', customer: '__P__', location: '__P__', elevatorType: '__P__', status: '__P__', notes: '__P__', progress: '__P__', floors: '__P__', capacityKg: '__P__', persons: '__P__', stops: '__P__', speed: '__P__', createdAt: now, updatedAt: now })];
+    bk.parts = [row({ id: 'ptx', name: '__P__', category: '__P__', unit: '__P__', qty: '__P__', minQty: '__P__', price: '__P__', history: [], updatedAt: now })];
+    bk.services = [row({ id: 'svx', projectId: 'pjx', title: '__P__', customer: '__P__', workDone: '__P__', reportNo: '__P__', serviceType: '__P__', finalStatus: '__P__', date: now, createdAt: now, updatedAt: now })];
+    ['notes','checklists','diagSessions','calcSaves','issues','tools','photos','invoices','contracts','reminders','measurements','safetyLogs','archivedProjects'].forEach(k => { bk[k] = []; });
+    bk.integrity = { algorithm: 'fnv1a32-stable-json', checksum: backupChecksum(bk) };
+    if (bk.metadata) bk.metadata.integrity = bk.integrity;
+    let err = '';
+    try { await api('/backup', { method: 'PUT', body: { backup: bk } }); } catch (e) { err = String(e && (e.code || e.message)); }
+    const per = {};
+    for (const r of ['/dashboard', '/projects', '/projects/pjx', '/inventory', '/services']) {
+      navigate(r);
+      await new Promise(res => setTimeout(res, 450));
+      per[r] = document.querySelectorAll('[data-xss]').length;
+    }
+    const widths = [...document.querySelectorAll('.mini-progress .fill, .bar .fill, #progBar')].map(el => el.style.width);
+    navigate('/projects');
+    return { err, per, widths, total: Object.values(per).reduce((a, b) => a + b, 0) };
+  })()`);
+  await T('H1 a crafted backup still restores (fields are data, not code)', injected.err === '', injected.err);
+  await T('H2 no injected element survives on any rendered route', injected.total === 0, JSON.stringify(injected.per));
+  await T('H3 progress renders as a clamped number, never as markup', injected.widths.every(w => /^([0-9]{1,3})%$/.test(w)), JSON.stringify(injected.widths.slice(0, 5)));
+
+  const helpers = H.ev(`(function () {
+    return { pctHostile: pct(${JSON.stringify(HOSTILE)}), pctNeg: pct(-5), pctBig: pct(150), pctNum: pct('45'),
+             faNumHostile: faNum('<img src=x>'), faNumDigits: faNum(1250), faNumMoney: faNum('12,500'), faNumPersian: faNum('۱۲۵۰') };
+  })()`);
+  await T('H4 pct() clamps any value into 0–100', helpers.pctHostile === 0 && helpers.pctNeg === 0 && helpers.pctBig === 100 && helpers.pctNum === 45, JSON.stringify(helpers));
+  await T('H5 faNum() escapes markup but keeps numbers and separators intact',
+    /&lt;img/.test(helpers.faNumHostile) && helpers.faNumDigits === '۱۲۵۰' && helpers.faNumMoney === '۱۲,۵۰۰' && helpers.faNumPersian === '۱۲۵۰',
+    JSON.stringify(helpers));
+
+  /* ==================================================================
+     I) a second account cannot export the first account's records
+     ================================================================== */
+  console.log('\n== I) خروجی بکاپ فقط دادهٔ همان حساب است ==');
+  const I = await bootApp();
+  const scope = await I.ev(`(async function () {
+    const a = await api('/auth/register', { method: 'POST', body: { username: 'owner', password: '123456', name: 'A' } });
+    state.token = a.token; state.user = a.user;
+    const p = await api('/projects', { method: 'POST', body: { name: 'برج حساب اول', floors: 7, capacityKg: 630 } });
+    await api('/services', { method: 'POST', body: { projectId: p.project.id, serviceType: 'maintenance', date: Date.now(), workDone: 'سرویس' } });
+    const aExp = (await api('/backup', { method: 'GET' })).backup;
+    const b = await api('/auth/register', { method: 'POST', body: { username: 'intruder', password: '123456', name: 'B' } });
+    state.token = b.token; state.user = b.user;
+    const bList = await api('/projects');
+    const bExp = (await api('/backup', { method: 'GET' })).backup;
+    return { aProjects: aExp.projects.length, aServices: aExp.services.length,
+             bListProjects: bList.projects.length, bExportProjects: bExp.projects.length,
+             bExportServices: (bExp.services || []).length, bExportParts: (bExp.parts || []).length };
+  })()`);
+  await T('I1 the owner still exports his own buildings and history',
+    scope.aProjects === 1 && scope.aServices === 1, JSON.stringify(scope));
+  await T('I2 a second account sees none of them in the list',
+    scope.bListProjects === 0, JSON.stringify(scope));
+  await T('I3 …and cannot smuggle them into a backup file either',
+    scope.bExportProjects === 0 && scope.bExportServices === 0, JSON.stringify(scope));
+
+  /* the pathological case the filter has to survive: a row of the second
+     account that points at the first account's building (today's API accepts
+     that reference). The export must stay a VALID backup — files that cannot
+     be restored are worse than a missing link — without pulling the other
+     account's building in. */
+  const crossOwner = await I.ev(`(async function () {
+    const a = (await api('/auth/login', { method: 'POST', body: { username: 'owner', password: '123456' } }));
+    state.token = a.token; state.user = a.user;
+    const aProject = (await api('/projects')).projects[0].id;
+    const b = (await api('/auth/login', { method: 'POST', body: { username: 'intruder', password: '123456' } }));
+    state.token = b.token; state.user = b.user;
+    let writeErr = '';
+    try {
+      await api('/measurements', { method: 'POST', body: { typeId: 'temp', kind: 'numeric', value: 31, projectId: aProject, point: 'x', ts: Date.now() } });
+    } catch (e) { writeErr = String(e && (e.code || e.message)); }
+    const bk = (await api('/backup', { method: 'GET' })).backup;
+    const audit = auditBackupData(bk, { requireTimestamps: false });
+    const row = (bk.measurements || [])[0] || {};
+    return { writeErr, auditOk: audit.ok, auditErr: (audit.errors || [])[0] || '',
+             projects: (bk.projects || []).length, measurements: (bk.measurements || []).length,
+             rowProject: String(row.projectId || ''), rowStamp: String(row.projectInfo || ''), hasA: (bk.projects || []).some(p => p.id === aProject) };
+  })()`);
+  await T('I4 a record pointing at another account\'s building keeps the file restorable (link detached, no foreign row)',
+    crossOwner.auditOk === true && crossOwner.hasA === false && crossOwner.rowProject === '' && crossOwner.measurements === 1,
+    JSON.stringify(crossOwner));
+
   console.log('\n\nRESULT: ' + pass + ' passed, ' + fail + ' failed');
   if (fail) { console.log('\nFAILURES:'); failures.forEach(f => console.log('  - ' + f)); }
   process.exit(fail ? 1 : 0);

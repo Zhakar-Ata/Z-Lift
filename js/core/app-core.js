@@ -1,8 +1,8 @@
 /* ================= VERSION SINGLE SOURCE OF TRUTH ================= */
-var APP_VERSION = '29.7.3';
+var APP_VERSION = '29.7.4';
 var DB_SCHEMA_VERSION = 3;
 var BACKUP_FORMAT_VERSION = 8;
-var CACHE_VERSION = 'zlift-pwa-v47';
+var CACHE_VERSION = 'zlift-pwa-v48';
 /* Display badge shown on Settings / about */
 var APP_BUILD = '2026-12-15';
 
@@ -68,6 +68,17 @@ function fieldError(sel, msgKey) {
   return false;
 }
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+/* A progress value is ALWAYS an integer 0–100. Restored backup files, CSV
+   imports and older builds can carry anything in that field, and it is
+   interpolated into `style="width:..%"` and `faNum(..)%` — a plain string there
+   is an HTML-injection sink (a crafted backup could break out of the style
+   attribute). Every render site goes through pct() so the value is a number by
+   construction, whatever is stored. */
+function pct(v) {
+  const n = Number(String(v == null ? '' : v).replace(/[^\d.\-]/g, ''));
+  if (!isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
 /* inventory shortage notice: /parts-consume clamps stock at zero and reports a
    shortage — make sure the technician actually SEES that it happened */
 function warnStockShort(res, partName) {

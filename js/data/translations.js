@@ -690,8 +690,14 @@ var I18N = {
 var LANG = localStorage.getItem('zlift_lang') || 'fa';
 function t(key) { return (I18N[LANG] && I18N[LANG][key]) || I18N.fa[key] || key; }
 function faNum(n) {
-  if (LANG !== 'fa') return String(n);
-  return String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
+  /* Display helper: its result is interpolated into rendered HTML at ~200 sites
+     (``${faNum(row.qty)}``), so it must never pass markup through. Numbers and
+     number-like strings (thousands separators, units, sign) are returned intact;
+     anything else — which can only arrive from a restored/merged backup or a CSV
+     import — is HTML-escaped instead of being injected. */
+  const raw = String(n == null ? '' : n);
+  const digits = LANG === 'fa' ? raw.replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]) : raw;
+  return /^[0-9\u06F0-\u06F9\u0660-\u0669.,٬٪%+\-\u00A0\u202F \/]*$/.test(digits) ? digits : esc(digits);
 }
 function fmtDate(ts) {
   const d = new Date(ts);

@@ -57,11 +57,11 @@ function drawProjList() {
       <div class="row-body">
         <strong>${esc(p.name)}</strong>
         <span class="sub">${esc(p.customer)} · ${esc(p.location)}</span>
-        <div class="mini-progress"><div class="fill" style="width:${p.progress}%"></div></div>
+        <div class="mini-progress"><div class="fill" style="width:${pct(p.progress)}%"></div></div>
       </div>
       <div class="row-side">
         ${statusBadge(p.status)}
-        <span class="date">${elevatorsOfProject(p.id).length > 1 ? '🛗×' + faNum(elevatorsOfProject(p.id).length) + ' · ' : ''}${faNum(p.floors)} ${t('floorsUnit')} · ${faNum(p.capacityKg)}kg · ${faNum(p.progress)}٪</span>
+        <span class="date">${elevatorsOfProject(p.id).length > 1 ? '🛗×' + faNum(elevatorsOfProject(p.id).length) + ' · ' : ''}${faNum(p.floors)} ${t('floorsUnit')} · ${faNum(p.capacityKg)}kg · ${faNum(pct(p.progress))}٪</span>
       </div>
     </div>`);
 }
@@ -106,7 +106,7 @@ function openProjectForm(id) {
 
       <div class="form-sep span2">${t('secStatus')}</div>
       <div class="field"><label>${t('prStatus')}</label><select id="f_status">${statusOpts}</select></div>
-      <div class="field"><label>${t('prProgress')}</label><input id="f_progress" inputmode="numeric" value="${v.progress}" /></div>
+      <div class="field"><label>${t('prProgress')}</label><input id="f_progress" inputmode="numeric" value="${pct(v.progress)}" /></div>
       <div class="field span2"><label>${t('serviceInterval')}</label><input id="f_interval" inputmode="numeric" value="${v.serviceIntervalDays || 0}" /></div>
       <div class="field span2"><label>📜 ${t('certDue')}</label>${jdateInput('f_certdue', v.certDue || 0, true)}</div>
       <div class="field span2"><label>${t('prNotes')}</label><textarea id="f_notes">${esc(v.notes)}</textarea></div>
@@ -379,10 +379,10 @@ function renderProjectDetail(id) {
     <div class="card">
       <div class="card-title">📊 ${t('progress')}</div>
       <div class="progress-edit">
-        <input type="range" min="0" max="100" step="5" value="${p.progress}" id="progRange" />
-        <span class="val" id="progVal">${faNum(p.progress)}٪</span>
+        <input type="range" min="0" max="100" step="5" value="${pct(p.progress)}" id="progRange" />
+        <span class="val" id="progVal">${faNum(pct(p.progress))}٪</span>
       </div>
-      <div class="mini-progress" style="height:9px;margin-top:10px"><div class="fill" id="progBar" style="width:${p.progress}%"></div></div>
+      <div class="mini-progress" style="height:9px;margin-top:10px"><div class="fill" id="progBar" style="width:${pct(p.progress)}%"></div></div>
     </div>
 
     <div class="card">
