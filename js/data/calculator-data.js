@@ -80,6 +80,10 @@ var CALCULATORS = [
       { id: 'rop', label: { fa: 'بکسل‌بندی (1 یا 2 برای 2:1)', en: 'Roping (1 or 2)' }, value: 1 }
     ],
     compute(v) {
+      /* a typed contract: degenerate input throws instead of returning
+         Infinity/NaN — the renderer shows the "invalid input" message, and a
+         future caller (report, CSV, API) can never persist a non-finite value */
+      if (!(v.rop > 0) || !((v.p + v.q) > 0) || !(v.fb > 0) || !(v.n > 0)) throw new Error('invalid-input');
       const staticLoad = (v.p + v.q) * 9.81 / 1000 / (v.rop || 1);
       const sf = (v.n * v.fb) / staticLoad;
       return [
@@ -101,6 +105,7 @@ var CALCULATORS = [
       { id: 'rop', label: { fa: 'سیستم (1 مستقیم / 2 غیرمستقیم)', en: 'System (1 direct / 2 indirect)' }, value: 1 }
     ],
     compute(v) {
+      if (!(v.d > 0) || !(v.m > 0)) throw new Error('invalid-input');
       const F = v.m * 9.81 * (v.rop == 2 ? 2 : 1);
       const A = Math.PI * Math.pow(v.d / 1000, 2) / 4;
       const bar = F / A / 100000;
@@ -125,6 +130,7 @@ var CALCULATORS = [
       { id: 'eff', label: { fa: 'بازده کل', en: 'Overall efficiency' }, value: 70, unit: '%' }
     ],
     compute(v) {
+      if (!(v.d > 0) || !(v.v > 0) || !(v.p > 0) || !(v.eff > 0)) throw new Error('invalid-input');
       const vram = v.rop == 2 ? v.v / 2 : v.v;
       const A = Math.PI * Math.pow(v.d / 1000, 2) / 4;
       const Q = A * vram * 1000 * 60;
@@ -215,6 +221,7 @@ var CALCULATORS = [
       { id: 'u', label: { fa: 'ولتاژ خط', en: 'Line voltage' }, value: 380, unit: 'V' }
     ],
     compute(v) {
+      if (!(v.s > 0) || !(v.u > 0)) throw new Error('invalid-input');
       const dU = Math.sqrt(3) * v.i * v.l * (0.0175 / v.s);
       const pct = dU / v.u * 100;
       return [
@@ -238,6 +245,7 @@ var CALCULATORS = [
       { id: 'rop', label: { fa: 'سیستم (1 / 2)', en: 'System (1 / 2)' }, value: 1 }
     ],
     compute(v) {
+      if (!(v.v > 0) || !(v.d > 0) || !(v.h > 0)) throw new Error('invalid-input');
       const t = v.h / v.v;
       const stroke = v.rop == 2 ? v.h / 2 : v.h;
       const A = Math.PI * Math.pow(v.d / 1000, 2) / 4;

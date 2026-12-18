@@ -773,7 +773,15 @@ async function T(name, cond, info) {
     await ev(`state.measurements=null;loadAll(true);`);
     await T('persian-digit measurement saved and normalized to 380', m1 && m1.item && m1.item.value === 380, JSON.stringify(m1));
     await T('saved measurement is in state', () => ev(`state.measurements.some(m=>m.typeId==='v_rs'&&m.value===380)`));
-    const structuredMeasurement = await ev(`(async()=>{var s=_lsLoad().services[0];var d=await api('/measurements',{method:'POST',body:{typeId:'temp',kind:'numeric',value:31,unit:'WRONG',projectId:s&&s.projectId||'',serviceId:s&&s.id||'',location:'machine room',point:'motor frame',mode:'stopped',observation:'no visible damage',note:'repeat next visit',ts:Date.now()}});return d.item})()`);
+    /* the QA account only ever attaches work to its OWN building/shaft: a
+       service inherited from the seed account is not a context this user can
+       see (write-side context guard, audit B3) */
+    const structuredMeasurement = await ev(`(async()=>{
+      var p = (await api('/projects',{method:'POST',body:{name:'QA measurement building',floors:6,capacityKg:630}})).project;
+      var s = (await api('/services',{method:'POST',body:{projectId:p.id,serviceType:'maintenance',date:Date.now(),workDone:'QA measurement context'}})).service;
+      var d = await api('/measurements',{method:'POST',body:{typeId:'temp',kind:'numeric',value:31,unit:'WRONG',projectId:s.projectId,serviceId:s.id,elevatorId:s.elevatorId||'',location:'machine room',point:'motor frame',mode:'stopped',observation:'no visible damage',note:'repeat next visit',ts:Date.now()}});
+      return d.item;
+    })()`);
     await T('structured measurement persists service/location/point/mode/observation and authoritative unit', structuredMeasurement && structuredMeasurement.serviceId && structuredMeasurement.location === 'machine room' && structuredMeasurement.point === 'motor frame' && structuredMeasurement.mode === 'stopped' && structuredMeasurement.observation === 'no visible damage' && structuredMeasurement.unit === '°C', JSON.stringify(structuredMeasurement));
     await ev(`navigate('/measurements');`); await waitLoaded();
     await T('measurement form exposes structured technician context fields', () => ev(`openMeasForm();!!document.querySelector('#m_service')&&!!document.querySelector('#m_location')&&!!document.querySelector('#m_mode')&&!!document.querySelector('#m_unit')&&!!document.querySelector('#m_observation')&&!!document.querySelector('#m_photo')`));

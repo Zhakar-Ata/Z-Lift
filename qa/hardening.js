@@ -536,10 +536,14 @@ function dataLayerOnly() {
     const aProject = (await api('/projects')).projects[0].id;
     const b = (await api('/auth/login', { method: 'POST', body: { username: 'intruder', password: '123456' } }));
     state.token = b.token; state.user = b.user;
-    let writeErr = '';
-    try {
-      await api('/measurements', { method: 'POST', body: { typeId: 'temp', kind: 'numeric', value: 31, projectId: aProject, point: 'x', ts: Date.now() } });
-    } catch (e) { writeErr = String(e && (e.code || e.message)); }
+    /* A record written by a build that predates the write-side guard: injected
+       straight into the aggregate, which is exactly what an upgraded device
+       carries. (Since v29.7.5 the API refuses to create this row at all — J1.) */
+    const legacyRow = { id: 'legacy-cross-owner', typeId: 'temp', kind: 'numeric', value: 31,
+      projectId: aProject, point: 'x', ts: Date.now(), _owner: b.user.id, createdAt: Date.now(), updatedAt: Date.now() };
+    _lsDB.measurements.push(legacyRow);
+    await _lsSave();
+    const writeErr = '';
     const bk = (await api('/backup', { method: 'GET' })).backup;
     const audit = auditBackupData(bk, { requireTimestamps: false });
     const row = (bk.measurements || [])[0] || {};
@@ -547,9 +551,81 @@ function dataLayerOnly() {
              projects: (bk.projects || []).length, measurements: (bk.measurements || []).length,
              rowProject: String(row.projectId || ''), rowStamp: String(row.projectInfo || ''), hasA: (bk.projects || []).some(p => p.id === aProject) };
   })()`);
-  await T('I4 a record pointing at another account\'s building keeps the file restorable (link detached, no foreign row)',
+  await T('I4 a LEGACY record pointing at another account\'s building keeps the file restorable (link detached, no foreign row)',
     crossOwner.auditOk === true && crossOwner.hasA === false && crossOwner.rowProject === '' && crossOwner.measurements === 1,
     JSON.stringify(crossOwner));
+
+  /* ==================================================================
+     J) write-side context guard: no writing into a building you cannot see
+     ================================================================== */
+  console.log('\n== J) نوشتن در ساختمانِ حساب دیگر ممنوع است ==');
+  const J = await bootApp();
+  const guard = await J.ev(`(async function () {
+    const a = await api('/auth/register', { method: 'POST', body: { username: 'ownera', password: '123456', name: 'A' } });
+    state.token = a.token; state.user = a.user;
+    const aProject = (await api('/projects', { method: 'POST', body: { name: 'برج حساب اول', floors: 8 } })).project;
+    const aMeasBefore = ((await api('/measurements')).items || []).length;
+
+    const b = await api('/auth/register', { method: 'POST', body: { username: 'ownerb', password: '123456', name: 'B' } });
+    state.token = b.token; state.user = b.user;
+    const bProject = (await api('/projects', { method: 'POST', body: { name: 'برج حساب دوم', floors: 4 } })).project;
+
+    const write = async (body) => {
+      try { await api('/measurements', { method: 'POST', body }); return 'accepted'; }
+      catch (e) { return String(e && (e.code || e.message)); }
+    };
+    const crossProject = await write({ typeId: 'temp', kind: 'numeric', value: 30, projectId: aProject.id, ts: Date.now() });
+    const ownProject = await write({ typeId: 'temp', kind: 'numeric', value: 31, projectId: bProject.id, ts: Date.now() });
+    const unknownProject = await write({ typeId: 'temp', kind: 'numeric', value: 32, projectId: 'no-such-project', ts: Date.now() });
+
+    /* the seam policy is unchanged: an unknown id is accepted and simply not stored */
+    const seam = await (async () => {
+      const part = (await api('/parts', { method: 'POST', body: { name: 'seam part J', qty: 5, price: 10 } })).part;
+      try { await api('/parts-consume', { method: 'POST', body: { partId: part.id, qty: 1, projectId: 'no-such-project', note: 'x' } }); return 'accepted'; }
+      catch (e) { return String(e && (e.code || e.message)); }
+    })();
+
+    /* back to A: his building must be untouched and free of B's rows */
+    state.token = a.token; state.user = a.user;
+    const aMeasAfter = ((await api('/measurements')).items || []).length;
+    const bMeasCount = ((await (async () => { state.token = b.token; state.user = b.user; return api('/measurements'); })()).items || []).length;
+    return { crossProject, ownProject, unknownProject, seam, aMeasBefore, aMeasAfter, bMeasCount, aProject: aProject.id, bProject: bProject.id };
+  })()`);
+  await T('J1 a record cannot be attached to another account\'s building', guard.crossProject === 'not_found', JSON.stringify(guard));
+  await T('J2 the caller\'s own building still accepts the write', guard.ownProject === 'accepted', JSON.stringify(guard));
+  await T('J3 nothing leaked into the other account (counts unchanged on both sides)',
+    guard.aMeasBefore === 0 && guard.aMeasAfter === 0 && guard.bMeasCount === 1, JSON.stringify(guard));
+  await T('J4 an unknown id keeps each handler\'s existing policy (dropped, or rejected by its own resolver)',
+    (guard.unknownProject === 'PROJECT_NOT_FOUND' || guard.unknownProject === 'accepted') && guard.seam === 'accepted',
+    JSON.stringify(guard));
+
+  /* ==================================================================
+     K) calculator contract: never a non-finite number in a result
+     ================================================================== */
+  console.log('\n== K) قرارداد ماشین‌حساب‌ها: هیچ نتیجهٔ غیرمتناهی ==');
+  const calcs = J.ev(`(function () {
+    const probe = (calc, build) => {
+      const vals = {}; calc.inputs.forEach(i => { vals[i.id] = build(i); });
+      try {
+        const rows = calc.compute(vals);
+        /* the rendered value can carry Persian digits and units, so the contract
+           is checked on the text: a non-finite number always shows up as
+           NaN / Infinity / ∞ in whatever locale */
+        const bad = (rows || []).filter(r => r && /(NaN|Infinity|∞)/.test(String(r.val)));
+        return bad.length ? 'non-finite:' + bad.map(r => r.val).join('|') : 'ok';
+      } catch (e) { return 'threw'; }
+    };
+    const bad = [];
+    CALCULATORS.forEach(calc => {
+      const zero = probe(calc, () => 0);
+      const neg = probe(calc, () => -1);
+      const huge = probe(calc, () => 1e9);
+      [zero, neg, huge].forEach(res => { if (res.indexOf('non-finite') === 0) bad.push(calc.id + ':' + res); });
+    });
+    return { count: CALCULATORS.length, bad };
+  })()`);
+  await T('K1 every calculator either computes a finite number or throws for degenerate input',
+    calcs.bad.length === 0 && calcs.count >= 26, JSON.stringify(calcs));
 
   console.log('\n\nRESULT: ' + pass + ' passed, ' + fail + ' failed');
   if (fail) { console.log('\nFAILURES:'); failures.forEach(f => console.log('  - ' + f)); }
